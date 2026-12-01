@@ -121,6 +121,23 @@ class BacktesterIntegrityTest {
     }
 
     @Test
+    fun backtesterRejectsMissingBarDurationAndUnorderedCandles() {
+        val strategy = object : Strategy {
+            override val name = "hold"
+            override fun onCandle(history: List<Candle>, position: Position?) = Action.Hold
+        }
+        assertFailsWith<IllegalArgumentException> {
+            Backtester.run(listOf(candle(0)), strategy)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            Backtester.run(listOf(candle(60_000), candle(0)), strategy, barMillis = 60_000)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            Backtester.run(listOf(candle(0), candle(0)), strategy, barMillis = 60_000)
+        }
+    }
+
+    @Test
     fun strategiesRejectInvalidParametersAtConstruction() {
         val empty = DerivData(emptyList(), emptyList())
         assertFailsWith<IllegalArgumentException> { Breakout(n = 20, stopPct = 1.0) }

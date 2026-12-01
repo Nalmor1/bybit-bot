@@ -71,10 +71,39 @@ class BacktesterIntegrityTest {
         ).single()
         assertEquals(ExitReason.STOP, trade.reason)
         assertEquals(0.02, trade.maxAdverseExcursion, 1e-12)
-        assertEquals(0.25, trade.capitalFraction, 1e-12)
+        assertEquals(0.125, trade.capitalFraction, 1e-12)
         val stats = StatsCalc.of(listOf(trade))
-        assertEquals(-0.005, stats.compoundedReturn, 1e-12)
-        assertEquals(0.005, stats.compoundedDrawdown, 1e-12)
+        assertEquals(-0.0025, stats.compoundedReturn, 1e-12)
+        assertEquals(0.0025, stats.compoundedDrawdown, 1e-12)
+    }
+
+    @Test
+    fun walkForwardRejectsCandidateWhoseTrainingDrawdownExceedsLimit() {
+        val bars = (0..160).map { i ->
+            candle(i * 60_000L, open = 100.0, high = 101.0, low = 97.9, close = 100.0)
+        }
+        val candidate = Candidate("always-stop") {
+            object : Strategy {
+                override val name = "always-stop"
+                override fun onCandle(history: List<Candle>, position: Position?) =
+                    if (position == null) Action.Enter(Side.LONG) else Action.Hold
+            }
+        }
+        val result = WalkForward.run(
+            candles = bars,
+            barMillis = 60_000,
+            candidates = listOf(candidate),
+            trainMs = 150 * 60_000L,
+            testMs = 10 * 60_000L,
+            warmupBars = 0,
+            costs = CostModel(takerFee = 0.0, slippage = 0.0),
+            minTrainTrades = 3,
+            maxTrainingDrawdown = 0.15
+        )
+        assertEquals(1, result.windows.size)
+        assertEquals(null, result.windows.single().bestLabel)
+        assertTrue(result.windows.single().trainStats.trades == 0)
+        assertTrue(result.oosTrades.isEmpty())
     }
 
     @Test

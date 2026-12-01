@@ -76,8 +76,12 @@ jobs:
       - name: Сборка исследовательского CLI
         run: gradle :cli:shadowJar --no-daemon
       - name: Загрузка BTCUSDT 4h
+        env:
+          BYBIT_BASE_URL: https://api.bytick.com
         run: java -jar cli/build/libs/bot-cli.jar download --symbols BTCUSDT --intervals 240 --days 1460 --out market-data
       - name: Загрузка funding и open interest
+        env:
+          BYBIT_BASE_URL: https://api.bytick.com
         run: java -jar cli/build/libs/bot-cli.jar download-deriv --symbols BTCUSDT --days 1460 --out market-data
       - name: Проверка полноты свечей
         run: java -jar cli/build/libs/bot-cli.jar check --symbols BTCUSDT --intervals 240 --days 1460 --out market-data

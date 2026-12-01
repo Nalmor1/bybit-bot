@@ -14,3 +14,9 @@ bot-cli.jar, data.zip, download.txt, incremental.txt, check.txt.
     pkg install openjdk-17
     java -jar bot-cli.jar download --symbols BTCUSDT,ETHUSDT --intervals 1,3,5,15,60,240 --days 365
     java -jar bot-cli.jar check
+
+## Funding и open interest (4h)
+    java -jar bot-cli.jar download-deriv --symbols BTCUSDT,ETHUSDT --days 1460
+    java -jar bot-cli.jar walkforward --strategy funding --interval 240 --train-days 120 --test-days 60
+    java -jar bot-cli.jar walkforward --strategy oi --interval 240 --train-days 120 --test-days 60
+Стратегии funding и oi считаются только на 4h. Сетки параметров зафиксированы в Grids.kt, подгонять их после просмотра результатов нельзя.

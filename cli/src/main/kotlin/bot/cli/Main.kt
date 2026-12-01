@@ -1,13 +1,18 @@
 package bot.cli
 
 import bot.backtest.Backtester
-import bot.backtest.Candidate
+import bot.backtest.BollingerRevert
+import bot.backtest.Breakout
+import bot.backtest.Grids
+import bot.backtest.Strategy
 import bot.backtest.CostModel
+import bot.backtest.DerivData
 import bot.backtest.EmaCross
 import bot.backtest.Stats
 import bot.backtest.StatsCalc
 import bot.backtest.WalkForward
 import bot.data.CsvCandleStore
+import bot.data.CsvSeriesStore
 import bot.data.DataQuality
 import bot.exchange.bybit.BybitPublicClient
 import bot.model.Candle
@@ -28,6 +33,7 @@ fun main(args: Array<String>) {
             "download" -> download(opts)
             "check" -> check(opts)
             "aggregate" -> aggregate(opts)
+            "download-deriv" -> downloadDeriv(opts)
             "backtest" -> backtest(opts)
             "walkforward" -> walkforward(opts)
             else -> usage()
@@ -45,9 +51,11 @@ private fun usage() {
           download [--symbols BTCUSDT,ETHUSDT] [--intervals 1,3,5,15,60,240] [--days 365] [--out market-data]
           check    [--symbols BTCUSDT,ETHUSDT] [--intervals 1,3,5,10,15,60,240] [--days 365] [--out market-data]
           aggregate [--symbols BTCUSDT,ETHUSDT] [--out market-data]   (собирает 10m из 5m)
-          backtest [--symbol BTCUSDT] [--interval 5] [--fast 9] [--slow 21] [--stop 0.004] [--take 0.006]
-                   [--fee 0.00055] [--slip 0.0001] [--days N] [--out market-data]
-          walkforward [--symbol BTCUSDT] [--interval 5] [--train-days 60] [--test-days 30]
+          download-deriv [--symbols BTCUSDT,ETHUSDT] [--days 1460] [--out market-data]   (funding и open interest 4h)
+          backtest [--strategy ema|breakout|boll] [--symbol BTCUSDT] [--interval 5]
+                   ema: [--fast 9] [--slow 21]; breakout: [--n 20]; boll: [--n 20] [--k 2.0]
+                   [--stop 0.004] [--take 0.006] [--fee 0.00055] [--slip 0.0001] [--days N] [--out market-data]
+          walkforward [--strategy ema|breakout|boll|funding|oi|all] [--symbol BTCUSDT] [--interval 5] [--train-days 60] [--test-days 30]
                    [--fee 0.00055] [--slip 0.0001] [--days N] [--out market-data]
         Адрес API можно сменить переменной окружения BYBIT_BASE_URL.
         """.trimIndent()
@@ -158,18 +166,53 @@ private fun backtest(o: Map<String, String>) {
     val interval = Interval.fromCode(o["interval"] ?: "5")
     val candles = loadCandles(o, symbol, interval)
     require(candles.isNotEmpty()) { "нет данных $symbol ${interval.code}m, сначала download" }
-    val strategy = EmaCross(
-        fast = o["fast"]?.toInt() ?: 9,
-        slow = o["slow"]?.toInt() ?: 21,
-        stopPct = o["stop"]?.toDouble(),
-        takePct = o["take"]?.toDouble(),
-    )
+    val stop = o["stop"]?.toDouble()
+    val take = o["take"]?.toDouble()
+    val strategy: Strategy = when (val name = o["strategy"] ?: "ema") {
+        "ema" -> EmaCross(o["fast"]?.toInt() ?: 9, o["slow"]?.toInt() ?: 21, stop, take)
+        "breakout" -> Breakout(o["n"]?.toInt() ?: 20, stop, take)
+        "boll" -> BollingerRevert(o["n"]?.toInt() ?: 20, o["k"]?.toDouble() ?: 2.0, stop)
+        else -> error("Неизвестная стратегия: $name (доступны: ema, breakout, boll)")
+    }
     val costs = costsFrom(o)
     val trades = Backtester.run(candles, strategy, costs)
     println("$symbol ${interval.code}m, ${strategy.name}, период ${fmt(candles.first().openTime)} .. ${fmt(candles.last().openTime)}")
     println("комиссия ${costs.takerFee * 100}% за сторону, проскальзывание ${costs.slippage * 100}% за сторону")
     printStats(StatsCalc.of(trades))
     println("(суммы — в % от размера позиции, без плеча)")
+}
+
+private const val WARMUP_BARS = 300
+
+private fun loadDerivs(o: Map<String, String>, symbol: String): DerivData {
+    val store = CsvSeriesStore(File(o["out"] ?: "market-data"))
+    val funding = store.load("${symbol}_funding")
+    val oi = store.load("${symbol}_oi4h")
+    require(funding.isNotEmpty() && oi.isNotEmpty()) { "нет данных funding/OI для $symbol, сначала download-deriv" }
+    return DerivData(funding, oi)
+}
+
+private fun downloadDeriv(o: Map<String, String>) {
+    val base = System.getenv("BYBIT_BASE_URL") ?: "https://api.bybit.com"
+    val client = BybitPublicClient(base)
+    val store = CsvSeriesStore(File(o["out"] ?: "market-data"))
+    val days = (o["days"] ?: "1460").toLong()
+    val now = System.currentTimeMillis()
+    for (symbol in symbols(o)) {
+        val fName = "${symbol}_funding"
+        val fLast = store.lastTime(fName)
+        val fStart = if (fLast != null) fLast + 1 else now - days * DAY_MS
+        val funding = client.fundingRange(symbol, fStart, now)
+        store.append(fName, funding)
+        println("$symbol funding: добавлено ${funding.size} точек (${fmt(funding.firstOrNull()?.time)} .. ${fmt(funding.lastOrNull()?.time)})")
+
+        val oName = "${symbol}_oi4h"
+        val oLast = store.lastTime(oName)
+        val oStart = if (oLast != null) oLast + 1 else now - days * DAY_MS
+        val oi = client.openInterestRange(symbol, "4h", oStart, now)
+        store.append(oName, oi)
+        println("$symbol OI 4h: добавлено ${oi.size} точек (${fmt(oi.firstOrNull()?.time)} .. ${fmt(oi.lastOrNull()?.time)})")
+    }
 }
 
 private fun walkforward(o: Map<String, String>) {
@@ -180,26 +223,41 @@ private fun walkforward(o: Map<String, String>) {
     val trainDays = o["train-days"]?.toLong() ?: 60
     val testDays = o["test-days"]?.toLong() ?: 30
     val costs = costsFrom(o)
+    val which = o["strategy"] ?: "ema"
+    val names = if (which == "all") Grids.names else listOf(which)
 
-    val candidates = ArrayList<Candidate>()
-    for (f in listOf(5, 8, 12)) for (s in listOf(21, 34, 55)) for (stop in listOf<Double?>(null, 0.004)) {
-        val label = "EMA($f/$s)" + (stop?.let { " стоп ${it * 100}%" } ?: "")
-        candidates.add(Candidate(label) { EmaCross(f, s, stop) })
-    }
-    val res = WalkForward.run(candles, interval.millis, candidates, trainDays * DAY_MS, testDays * DAY_MS, 200, costs)
-    println("$symbol ${interval.code}m, walk-forward: обучение $trainDays дн., тест $testDays дн., вариантов ${candidates.size}")
+    println("$symbol ${interval.code}m, walk-forward: обучение $trainDays дн., тест $testDays дн.")
     println("комиссия ${costs.takerFee * 100}% за сторону, проскальзывание ${costs.slippage * 100}% за сторону")
-    if (res.windows.isEmpty()) {
-        println("Данных мало: нужно больше ${trainDays + testDays} дней")
-        return
+
+    var firstTest: Long? = null
+    for (name in names) {
+        val candidates = if (name in Grids.derivNames) {
+            require(interval == Interval.H4) { "стратегии funding и oi считаются только на 4h (--interval 240)" }
+            Grids.byName(name, loadDerivs(o, symbol), interval.millis)
+        } else Grids.byName(name)
+        val res = WalkForward.run(candles, interval.millis, candidates, trainDays * DAY_MS, testDays * DAY_MS, WARMUP_BARS, costs)
+        if (res.windows.isEmpty()) {
+            println("Данных мало: нужно больше ${trainDays + testDays} дней")
+            return
+        }
+        firstTest = res.windows.first().testFrom
+        val st = StatsCalc.of(res.oosTrades)
+        val traded = res.windows.count { it.bestLabel != null }
+        if (which == "all") {
+            val pf = if (st.profitFactor.isInfinite()) "inf" else String.format(Locale.US, "%.2f", st.profitFactor)
+            println("$name (${candidates.size} вариантов): торговали в $traded из ${res.windows.size} окон, сделок ${st.trades}, " +
+                "до комиссий ${pct(st.grossSum)}, комиссии -${String.format(Locale.US, "%.2f", st.feeSum * 100)}%, итог ${pct(st.netSum)}, PF $pf")
+        } else {
+            println("Вариантов: ${candidates.size}")
+            for (w in res.windows) {
+                val what = w.bestLabel ?: "на обучении все варианты в минусе, стоим в стороне"
+                println("${fmt(w.testFrom).take(10)} .. ${fmt(w.testTo).take(10)}: $what | обучение ${pct(w.trainStats.netSum)} | тест ${pct(w.testStats.netSum)} (${w.testStats.trades} сд.)")
+            }
+            println("ИТОГО вне выборки (тестовые окна):")
+            printStats(st)
+        }
     }
-    for (w in res.windows) {
-        val what = w.bestLabel ?: "на обучении все варианты в минусе, стоим в стороне"
-        println("${fmt(w.testFrom).take(10)} .. ${fmt(w.testTo).take(10)}: $what | обучение ${pct(w.trainStats.netSum)} | тест ${pct(w.testStats.netSum)} (${w.testStats.trades} сд.)")
-    }
-    println("ИТОГО вне выборки (тестовые окна):")
-    printStats(StatsCalc.of(res.oosTrades))
-    val startIdx = candles.indexOfFirst { it.openTime >= res.windows.first().testFrom }
+    val startIdx = candles.indexOfFirst { it.openTime >= (firstTest ?: Long.MAX_VALUE) }
     if (startIdx >= 0) {
         val bh = candles.last().close / candles[startIdx].open - 1
         println("Для сравнения: просто купить и держать весь тестовый период: ${pct(bh)}")

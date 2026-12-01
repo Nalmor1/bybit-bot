@@ -2,6 +2,7 @@ package bot.exchange.bybit
 
 import bot.model.Candle
 import bot.model.Interval
+import bot.model.TimedValue
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
@@ -23,6 +24,27 @@ private data class KlineResponse(
 
 @Serializable
 private data class KlineResult(val list: List<List<String>> = emptyList())
+
+@Serializable
+private data class RetHead(val retCode: Int, val retMsg: String = "")
+
+@Serializable
+private data class FundingResponse(val result: FundingResult? = null)
+
+@Serializable
+private data class FundingResult(val list: List<FundingItem> = emptyList())
+
+@Serializable
+private data class FundingItem(val fundingRate: String, val fundingRateTimestamp: String)
+
+@Serializable
+private data class OiResponse(val result: OiResult? = null)
+
+@Serializable
+private data class OiResult(val list: List<OiItem> = emptyList())
+
+@Serializable
+private data class OiItem(val openInterest: String, val timestamp: String)
 
 /** Публичные (без ключей) рыночные данные Bybit v5, USDT Perpetual (category=linear). */
 class BybitPublicClient(
@@ -102,6 +124,73 @@ class BybitPublicClient(
             Thread.sleep(pauseMs)
         }
         return all.distinctBy { it.openTime }.sortedBy { it.openTime }
+    }
+
+    /** Проверка retCode с повтором при лимите запросов. Возвращает тело ответа. */
+    private fun getChecked(url: HttpUrl): String {
+        var attempt = 0
+        while (true) {
+            val body = get(url)
+            val head = json.decodeFromString<RetHead>(body)
+            if (head.retCode == RATE_LIMIT_CODE && attempt < 8) {
+                attempt++
+                Thread.sleep(2000L * attempt)
+                continue
+            }
+            if (head.retCode != 0) throw BybitException("Bybit retCode=${head.retCode}: ${head.retMsg}")
+            return body
+        }
+    }
+
+    /** История funding rate за [fromMs, toMs], по возрастанию времени. Страницы по 200, листаем назад. */
+    fun fundingRange(symbol: String, fromMs: Long, toMs: Long, pauseMs: Long = 250): List<TimedValue> {
+        val all = ArrayList<TimedValue>()
+        var end = toMs
+        while (end > fromMs) {
+            val url = baseUrl.toHttpUrl().newBuilder()
+                .addPathSegments("v5/market/funding/history")
+                .addQueryParameter("category", "linear")
+                .addQueryParameter("symbol", symbol)
+                .addQueryParameter("startTime", fromMs.toString())
+                .addQueryParameter("endTime", end.toString())
+                .addQueryParameter("limit", "200")
+                .build()
+            val page = json.decodeFromString<FundingResponse>(getChecked(url)).result?.list.orEmpty()
+                .map { TimedValue(it.fundingRateTimestamp.toLong(), it.fundingRate.toDouble()) }
+            if (page.isEmpty()) break
+            all.addAll(page)
+            val oldest = page.minOf { it.time }
+            if (page.size < 200 || oldest <= fromMs) break
+            end = oldest - 1
+            Thread.sleep(pauseMs)
+        }
+        return all.filter { it.time >= fromMs }.distinctBy { it.time }.sortedBy { it.time }
+    }
+
+    /** История open interest (интервал intervalTime: 5min, 15min, 30min, 1h, 4h, 1d) за [fromMs, toMs], по возрастанию. */
+    fun openInterestRange(symbol: String, intervalTime: String, fromMs: Long, toMs: Long, pauseMs: Long = 250): List<TimedValue> {
+        val all = ArrayList<TimedValue>()
+        var end = toMs
+        while (end > fromMs) {
+            val url = baseUrl.toHttpUrl().newBuilder()
+                .addPathSegments("v5/market/open-interest")
+                .addQueryParameter("category", "linear")
+                .addQueryParameter("symbol", symbol)
+                .addQueryParameter("intervalTime", intervalTime)
+                .addQueryParameter("startTime", fromMs.toString())
+                .addQueryParameter("endTime", end.toString())
+                .addQueryParameter("limit", "200")
+                .build()
+            val page = json.decodeFromString<OiResponse>(getChecked(url)).result?.list.orEmpty()
+                .map { TimedValue(it.timestamp.toLong(), it.openInterest.toDouble()) }
+            if (page.isEmpty()) break
+            all.addAll(page)
+            val oldest = page.minOf { it.time }
+            if (page.size < 200 || oldest <= fromMs) break
+            end = oldest - 1
+            Thread.sleep(pauseMs)
+        }
+        return all.filter { it.time >= fromMs }.distinctBy { it.time }.sortedBy { it.time }
     }
 
     private fun get(url: HttpUrl): String {

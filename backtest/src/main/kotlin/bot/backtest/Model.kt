@@ -4,6 +4,15 @@ import bot.model.Candle
 
 enum class Side { LONG, SHORT }
 
+internal fun validateProtectivePercents(stopPct: Double?, takePct: Double?) {
+    require(stopPct == null || (stopPct.isFinite() && stopPct > 0.0 && stopPct < 1.0)) {
+        "stopPct должен быть конечным и находиться между 0 и 1"
+    }
+    require(takePct == null || (takePct.isFinite() && takePct > 0.0)) {
+        "takePct должен быть конечным и положительным"
+    }
+}
+
 /** Открытая позиция. Размер условно равен 1, все результаты считаются долей от суммы входа (без плеча). */
 data class Position(
     val side: Side,

@@ -102,6 +102,44 @@ class BacktesterIntegrityTest {
     }
 
     @Test
+    fun shortPositionReceivesPositiveFundingWhenRateIsPositive() {
+        val bars = listOf(candle(0), candle(60_000))
+        val funding = DerivData(listOf(TimedValue(60_000, 0.001)), emptyList())
+        val strategy = object : Strategy {
+            override val name = "short-on-first"
+            override fun onCandle(history: List<Candle>, position: Position?) =
+                if (history.size == 1) Action.Enter(Side.SHORT) else Action.Hold
+        }
+        val trade = Backtester.run(
+            bars, strategy,
+            CostModel(takerFee = 0.0, slippage = 0.0, funding = funding),
+            barMillis = 60_000
+        ).single()
+        assertEquals(-0.001, trade.funding, 1e-12)
+        assertEquals(0.001, trade.net, 1e-12)
+    }
+
+    @Test
+    fun signalExitAtFundingTimestampExcludesThatSettlement() {
+        val bars = listOf(candle(0), candle(60_000), candle(120_000))
+        val funding = DerivData(listOf(TimedValue(120_000, 0.001)), emptyList())
+        val strategy = object : Strategy {
+            override val name = "enter-then-exit"
+            override fun onCandle(history: List<Candle>, position: Position?) =
+                if (history.size == 1) Action.Enter(Side.LONG)
+                else if (position != null) Action.Exit
+                else Action.Hold
+        }
+        val trade = Backtester.run(
+            bars, strategy,
+            CostModel(takerFee = 0.0, slippage = 0.0, funding = funding),
+            barMillis = 60_000
+        ).single()
+        assertEquals(ExitReason.SIGNAL, trade.reason)
+        assertEquals(0.0, trade.funding, 1e-12)
+    }
+
+    @Test
     fun fundingStrategyDoesNotSeeSettlementAtCurrentCandleClose() {
         val history = listOf(candle(0, close = 100.0))
         val futureSettlement = DerivData(listOf(TimedValue(60_000, 0.001)), emptyList())

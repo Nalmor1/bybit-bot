@@ -101,6 +101,37 @@ class BacktesterIntegrityTest {
         assertEquals(240_000L, result.oosTrades.single().exitTime)
     }
 
+
+    @Test
+    fun walkForwardTrainingDoesNotExecuteSignalFromBeforeTrainingWindow() {
+        val bars = listOf(
+            candle(0), candle(60_000), candle(120_000),
+            candle(180_000), candle(240_000), candle(300_000),
+            candle(360_000), candle(420_000)
+        )
+        val candidate = Candidate("pre-training-only-signal") {
+            object : Strategy {
+                override val name = "pre-training-only-signal"
+                override fun onCandle(history: List<Candle>, position: Position?) =
+                    if (history.last().openTime < 120_000L) Action.Enter(Side.LONG) else Action.Hold
+            }
+        }
+        val result = WalkForward.run(
+            candles = bars,
+            barMillis = 60_000,
+            candidates = listOf(candidate),
+            trainMs = 120_000,
+            testMs = 120_000,
+            warmupBars = 2,
+            costs = CostModel(takerFee = 0.0, slippage = 0.0),
+            standAsideIfLosing = false
+        )
+        val secondWindow = result.windows[1]
+        assertEquals(120_000L, secondWindow.trainFrom)
+        assertEquals(0, secondWindow.trainStats.trades)
+    }
+
+
     @Test
     fun shortPositionReceivesPositiveFundingWhenRateIsPositive() {
         val bars = listOf(candle(0), candle(60_000), candle(120_000))

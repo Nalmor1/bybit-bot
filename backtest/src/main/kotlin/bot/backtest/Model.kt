@@ -27,7 +27,7 @@ data class Position(
 
 /** Консервативное управление риском для каждой отдельной сделки. */
 data class RiskConfig(
-    val riskPerTrade: Double = 0.005,
+    val riskPerTrade: Double = 0.0025,
     val defaultStopPct: Double = 0.02,
     val maxPositionFraction: Double = 1.0,
 ) {

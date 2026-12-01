@@ -1,0 +1,67 @@
+name: build-and-data
+on:
+  push:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *"   # ежедневная докачка новых свечей
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+
+      - name: Сборка bot-cli.jar
+        run: gradle :cli:shadowJar --no-daemon
+
+      - name: Восстановить ранее загруженные данные
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p data
+          gh release download data-latest -p data.zip -D /tmp --clobber || echo "Предыдущих данных нет"
+          if [ -f /tmp/data.zip ]; then unzip -q -o /tmp/data.zip -d .; fi
+
+      - name: Загрузка (365 дней для первого запуска, далее докачка)
+        shell: bash
+        run: java -jar cli/build/libs/bot-cli.jar download --symbols BTCUSDT,ETHUSDT --intervals 15,60,240 --days 365 | tee download.txt
+
+      - name: Повторный запуск (проверка докачки)
+        shell: bash
+        run: java -jar cli/build/libs/bot-cli.jar download --symbols BTCUSDT,ETHUSDT --intervals 15,60,240 --days 365 | tee incremental.txt
+
+      - name: Проверка качества данных
+        shell: bash
+        run: java -jar cli/build/libs/bot-cli.jar check --symbols BTCUSDT,ETHUSDT --intervals 15,60,240 | tee check.txt
+
+      - name: Публикация в Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp cli/build/libs/bot-cli.jar bot-cli.jar
+          zip -qr data.zip data
+          gh release view data-latest >/dev/null 2>&1 || gh release create data-latest --title "Сборка и данные" --notes "Обновляется автоматически"
+          gh release upload data-latest bot-cli.jar data.zip download.txt incremental.txt check.txt --clobber
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reports
+          path: |
+            cli/build/libs/bot-cli.jar
+            download.txt
+            incremental.txt
+            check.txt

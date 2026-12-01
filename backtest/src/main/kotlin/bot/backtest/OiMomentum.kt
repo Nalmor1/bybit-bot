@@ -15,6 +15,13 @@ class OiMomentum(
     private val stopPct: Double? = null,
     private val takePct: Double? = null,
 ) : Strategy {
+    init {
+        require(barMillis > 0L) { "barMillis должен быть положительным" }
+        require(n >= 1) { "n должен быть не меньше 1" }
+        require(oiPct.isFinite() && oiPct > 0.0) { "oiPct должен быть конечным и положительным" }
+        validateProtectivePercents(stopPct, takePct)
+    }
+
     override val name: String = "OI-импульс($n, OI +${"%.1f".format(java.util.Locale.US, oiPct * 100)}%)"
 
     override fun onCandle(history: List<Candle>, position: Position?): Action {

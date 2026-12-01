@@ -1,0 +1,75 @@
+package bot.backtest
+
+import bot.model.Candle
+import bot.model.TimedValue
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+class BacktesterIntegrityTest {
+    private fun candle(t: Long, open: Double = 100.0, high: Double = 101.0, low: Double = 99.0, close: Double = 100.0) =
+        Candle(t, open, high, low, close, 1.0, 100.0)
+
+    @Test
+    fun warmupNeverOpensPositionBeforeOosBoundary() {
+        val bars = listOf(candle(0), candle(60_000), candle(120_000), candle(180_000))
+        val strategy = object : Strategy {
+            override val name = "always-long"
+            override fun onCandle(history: List<Candle>, position: Position?) = Action.Enter(Side.LONG)
+        }
+        val trades = Backtester.run(bars, strategy, tradeFrom = 120_000, barMillis = 60_000)
+        assertEquals(1, trades.size)
+        assertEquals(120_000, trades.single().entryTime)
+        assertEquals(240_000, trades.single().exitTime)
+    }
+
+    @Test
+    fun endCloseUsesEndOfLastCandleAndIncludesFundingAtThatTime() {
+        val bars = listOf(candle(0), candle(60_000))
+        val funding = DerivData(listOf(TimedValue(120_000, 0.001)), emptyList())
+        val strategy = object : Strategy {
+            override val name = "enter-on-first"
+            override fun onCandle(history: List<Candle>, position: Position?): Action =
+                if (history.size == 1) Action.Enter(Side.LONG) else Action.Hold
+        }
+        val trade = Backtester.run(bars, strategy, CostModel(takerFee = 0.0, slippage = 0.0, funding = funding), barMillis = 60_000).single()
+        assertEquals(120_000, trade.exitTime)
+        assertEquals(0.001, trade.funding, 1e-12)
+        assertEquals(-0.001, trade.net, 1e-12)
+    }
+
+    @Test
+    fun stopWinsWhenStopAndTakeAreBothTouched() {
+        val bars = listOf(
+            candle(0),
+            candle(60_000, open = 100.0, high = 105.0, low = 95.0, close = 100.0),
+        )
+        val strategy = object : Strategy {
+            override val name = "bracket"
+            override fun onCandle(history: List<Candle>, position: Position?) =
+                if (history.size == 1) Action.Enter(Side.LONG, stopPct = 0.02, takePct = 0.02) else Action.Hold
+        }
+        val trade = Backtester.run(bars, strategy, CostModel(takerFee = 0.0, slippage = 0.0), barMillis = 60_000).single()
+        assertEquals(ExitReason.STOP, trade.reason)
+        assertTrue(trade.net < 0.0)
+    }
+
+    @Test
+    fun derivativeSeriesMustBeSortedFiniteAndUnique() {
+        assertFailsWith<IllegalArgumentException> {
+            DerivData(listOf(TimedValue(2, 0.1), TimedValue(1, 0.2)), emptyList())
+        }
+        assertFailsWith<IllegalArgumentException> {
+            DerivData(listOf(TimedValue(1, Double.NaN)), emptyList())
+        }
+    }
+
+    @Test
+    fun fundingLookupDoesNotSeeFutureObservation() {
+        val d = DerivData(listOf(TimedValue(100, 0.01), TimedValue(200, 0.02)), emptyList())
+        assertEquals(0.01, d.fundingAt(199))
+        assertEquals(0.02, d.fundingAt(200))
+        assertEquals(0.01, d.fundingSum(100, 200, false), 1e-12)
+    }
+}

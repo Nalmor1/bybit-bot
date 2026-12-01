@@ -285,15 +285,25 @@ private fun walkforward(o: Map<String, String>) {
 
     println("$symbol ${interval.code}m, walk-forward: обучение $trainDays дн., тест $testDays дн.")
     println("комиссия ${costs.takerFee * 100}% за сторону, проскальзывание ${costs.slippage * 100}% за сторону")
-    println(if (costs.funding != null) "funding: учтён в P&L" else "funding: не учтён (включить: --funding on)")
+    println(if (costs.funding != null) {
+        "funding: учтён в P&L всех стратегий (--funding on)"
+    } else {
+        "funding: для Funding-стратегии будет учтён автоматически; для остальных не учитывается (включить: --funding on)"
+    })
 
     var firstTest: Long? = null
     for (name in names) {
-        val candidates = if (name in Grids.derivNames) {
+        val strategyDerivs = if (name in Grids.derivNames) {
             require(interval == Interval.H4) { "стратегии funding и oi считаются только на 4h (--interval 240)" }
-            Grids.byName(name, loadDerivs(o, symbol, name), interval.millis)
+            loadDerivs(o, symbol, name)
+        } else null
+        val candidates = if (strategyDerivs != null) {
+            Grids.byName(name, strategyDerivs, interval.millis)
         } else Grids.byName(name)
-        val res = WalkForward.run(candles, interval.millis, candidates, trainDays * DAY_MS, testDays * DAY_MS, WARMUP_BARS, costs)
+        // Funding is both the signal source and a real cash flow for FundingFade.
+        // Do not silently omit settlements from this strategy's P&L when --funding is not set.
+        val strategyCosts = if (name == "funding") costs.copy(funding = strategyDerivs) else costs
+        val res = WalkForward.run(candles, interval.millis, candidates, trainDays * DAY_MS, testDays * DAY_MS, WARMUP_BARS, strategyCosts)
         if (res.windows.isEmpty()) {
             println("Данных мало: нужно больше ${trainDays + testDays} дней")
             return

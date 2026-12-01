@@ -55,3 +55,31 @@ jobs:
           cp cli/build/libs/bot-cli.jar bot-cli.jar
           gh release view data-latest >/dev/null 2>&1 || gh release create data-latest --title "Сборка" --notes "bot-cli.jar, обновляется автоматически"
           gh release upload data-latest bot-cli.jar --clobber
+
+  # Non-blocking end-to-end research run on real public Bybit data.
+  # This is deliberately separate from deterministic tests: exchange/API availability
+  # must not prevent a code change from passing its unit-test and build checks.
+  research:
+    if: github.event_name == 'pull_request'
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: 8.10.2
+      - name: Сборка исследовательского CLI
+        run: gradle :cli:shadowJar --no-daemon
+      - name: Загрузка BTCUSDT 4h
+        run: java -jar cli/build/libs/bot-cli.jar download --symbols BTCUSDT --intervals 240 --days 1460 --out market-data
+      - name: Загрузка funding и open interest
+        run: java -jar cli/build/libs/bot-cli.jar download-deriv --symbols BTCUSDT --days 1460 --out market-data
+      - name: Проверка полноты свечей
+        run: java -jar cli/build/libs/bot-cli.jar check --symbols BTCUSDT --intervals 240 --days 1460 --out market-data
+      - name: Walk-forward на реальных данных Bybit
+        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy all --symbol BTCUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --out market-data

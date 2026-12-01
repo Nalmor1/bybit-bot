@@ -28,6 +28,13 @@ jobs:
           gradle-version: 8.10.2
       - name: Проверка, тесты и сборка JAR
         run: gradle test :cli:shadowJar --no-daemon --warning-mode all
+      - name: Выгрузка CLI для скачивания данных с телефона
+        uses: actions/upload-artifact@v4
+        with:
+          name: bybit-bot-cli
+          path: cli/build/libs/bot-cli.jar
+          if-no-files-found: error
+          retention-days: 7
 
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

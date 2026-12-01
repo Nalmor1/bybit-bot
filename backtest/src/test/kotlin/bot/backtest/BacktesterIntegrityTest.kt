@@ -108,7 +108,7 @@ class BacktesterIntegrityTest {
 
     @Test
     fun walkForwardStopsFutureWindowsAfterOosDrawdownLimitIsReached() {
-        val bars = (0..24).map { i ->
+        val bars = (0..44).map { i ->
             candle(i * 60_000L, open = 100.0, high = 101.0, low = 97.9, close = 100.0)
         }
         val candidate = Candidate("always-stop") {

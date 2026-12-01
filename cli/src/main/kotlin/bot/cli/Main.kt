@@ -48,10 +48,10 @@ private fun usage() {
     println(
         """
         Команды:
-          download [--symbols BTCUSDT,ETHUSDT] [--intervals 1,3,5,15,60,240] [--days 365] [--out market-data]
+          download [--symbols BTCUSDT,ETHUSDT] [--intervals 1,3,5,15,60,240] [--days 365] [--refresh-days N] [--out market-data]
           check    [--symbols BTCUSDT,ETHUSDT] [--intervals 1,3,5,10,15,60,240] [--days 365] [--out market-data]
           aggregate [--symbols BTCUSDT,ETHUSDT] [--out market-data]   (собирает 10m из 5m)
-          download-deriv [--symbols BTCUSDT,ETHUSDT] [--days 1460] [--out market-data]   (funding и open interest 4h)
+          download-deriv [--symbols BTCUSDT,ETHUSDT] [--days 1460] [--refresh-days N] [--out market-data]   (funding и open interest 4h)
           backtest [--strategy ema|breakout|boll] [--symbol BTCUSDT] [--interval 5]
                    ema: [--fast 9] [--slow 21]; breakout: [--n 20]; boll: [--n 20] [--k 2.0]
                    [--stop 0.004] [--take 0.006] [--fee 0.00055] [--slip 0.0001] [--funding on|off] [--days N] [--out market-data]
@@ -86,7 +86,8 @@ private fun download(o: Map<String, String>) {
     val base = System.getenv("BYBIT_BASE_URL") ?: "https://api.bybit.com"
     val client = BybitPublicClient(base)
     val store = CsvCandleStore(File(o["out"] ?: "market-data"))
-    val days = (o["days"] ?: "365").toLong()
+    val days = (o["days"] ?: "365").toLong().also { require(it > 0) { "--days должен быть больше 0" } }
+    val refreshDays = o["refresh-days"]?.toLong()?.also { require(it > 0) { "--refresh-days должен быть больше 0" } }
 
     for (symbol in symbols(o)) for (interval in intervals(o)) {
         require(interval.bybitNative) { "${interval.code}m нет у Bybit: используйте команду aggregate" }
@@ -96,7 +97,11 @@ private fun download(o: Map<String, String>) {
         val last = store.lastOpenTime(symbol, interval)
         // Перекачиваем последние 3 свечи: Bybit может уточнить уже закрытые данные,
         // а upsert в CSV обновит их без дубликатов.
-        val start = if (last != null) maxOf(0L, last - 3L * interval.millis) else now - days * DAY_MS
+        val start = when {
+            last == null -> now - days * DAY_MS
+            refreshDays != null -> now - refreshDays * DAY_MS
+            else -> maxOf(0L, last - 3L * interval.millis)
+        }
         if (start > end) {
             println("$symbol ${interval.code}: данные актуальны")
             continue
@@ -122,7 +127,7 @@ private fun check(o: Map<String, String>) {
         val days = (o["days"] ?: "365").toLong()
         val span = (r.lastOpenTime ?: 0L) - (r.firstOpenTime ?: 0L)
         if (span < days * DAY_MS * 99 / 100) {
-            println("   ПЕРИОД НЕПОЛНЫЙ: охват ${span / DAY_MS} дн. из $days (удалите файл и повторите загрузку)")
+            println("   ПЕРИОД НЕПОЛНЫЙ: охват ${span / DAY_MS} дн. из $days (для дозагрузки/ремонта: download --symbols $symbol --intervals ${interval.code} --refresh-days $days)")
         }
         r.gaps.take(5).forEach { println("   пропуск: ${fmt(it.fromOpenTime)} -> ${fmt(it.toOpenTime)} (нет ${it.missingCandles} свечей)") }
     }
@@ -209,13 +214,18 @@ private fun downloadDeriv(o: Map<String, String>) {
     val base = System.getenv("BYBIT_BASE_URL") ?: "https://api.bybit.com"
     val client = BybitPublicClient(base)
     val store = CsvSeriesStore(File(o["out"] ?: "market-data"))
-    val days = (o["days"] ?: "1460").toLong()
+    val days = (o["days"] ?: "1460").toLong().also { require(it > 0) { "--days должен быть больше 0" } }
+    val refreshDays = o["refresh-days"]?.toLong()?.also { require(it > 0) { "--refresh-days должен быть больше 0" } }
     val now = System.currentTimeMillis()
     for (symbol in symbols(o)) {
         val fName = "${symbol}_funding"
         val fLast = store.lastTime(fName)
         // Перекрываем последние сутки, чтобы исправлять повторно опубликованные точки.
-        val fStart = if (fLast != null) maxOf(0L, fLast - DAY_MS) else now - days * DAY_MS
+        val fStart = when {
+            fLast == null -> now - days * DAY_MS
+            refreshDays != null -> now - refreshDays * DAY_MS
+            else -> maxOf(0L, fLast - DAY_MS)
+        }
         val funding = client.fundingRange(symbol, fStart, now)
         store.append(fName, funding)
         println("$symbol funding: добавлено ${funding.size} точек (${fmt(funding.firstOrNull()?.time)} .. ${fmt(funding.lastOrNull()?.time)})")
@@ -223,7 +233,11 @@ private fun downloadDeriv(o: Map<String, String>) {
         val oName = "${symbol}_oi4h"
         val oLast = store.lastTime(oName)
         // Перекрываем два 4h-интервала для безопасного обновления последней истории OI.
-        val oStart = if (oLast != null) maxOf(0L, oLast - 2L * 4L * 60L * 60L * 1000L) else now - days * DAY_MS
+        val oStart = when {
+            oLast == null -> now - days * DAY_MS
+            refreshDays != null -> now - refreshDays * DAY_MS
+            else -> maxOf(0L, oLast - 2L * 4L * 60L * 60L * 1000L)
+        }
         val oi = client.openInterestRange(symbol, "4h", oStart, now)
         store.append(oName, oi)
         println("$symbol OI 4h: добавлено ${oi.size} точек (${fmt(oi.firstOrNull()?.time)} .. ${fmt(oi.lastOrNull()?.time)})")

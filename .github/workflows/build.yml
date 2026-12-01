@@ -75,84 +75,81 @@ jobs:
           gradle-version: 8.10.2
       - name: Сборка исследовательского CLI
         run: gradle :cli:shadowJar --no-daemon
-      # GitHub-hosted runners may be located in the US; Bybit documents that US IPs
-      # receive HTTP 403. Use a public mirror of Bybit perpetual candles for reproducible
-      # price-strategy research. Derivatives strategies are omitted because this mirror
-      # does not include funding/OI series.
+      # Third-party public Bybit perpetual archive. Convert Parquet into the bot's CSV format.
+      # The source is not official; freshness and structural checks below are mandatory.
+      - name: Установка Parquet reader
+        run: python3 -m pip install --disable-pip-version-check pyarrow
       - name: Загрузка архива Bybit BTCUSDT 4h
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p market-data
           curl -fL --retry 3 --retry-delay 2 \
-            https://raw.githubusercontent.com/mestoness/btc-eth-candles-history/master/BTCUSDT_240.csv \
-            -o /tmp/BTCUSDT_240_source.csv
+            https://huggingface.co/datasets/rogerdehe/klines-bybit/resolve/main/futures/4h/BTC_USDT_USDT.parquet \
+            -o /tmp/BTC_USDT_USDT.parquet
           python3 - <<'PY'
-          import csv, math
-          source = "/tmp/BTCUSDT_240_source.csv"
-          target = "market-data/BTCUSDT_240.csv"
-          count = 0
-          previous = None
-          with open(source, newline="", encoding="utf-8") as src, open(target, "w", newline="", encoding="utf-8") as dst:
-              reader = csv.DictReader(src)
-              required = {"timestamp", "open", "high", "low", "close", "volume", "turnover"}
-              if not required.issubset(reader.fieldnames or []):
-                  raise SystemExit(f"Unexpected source columns: {reader.fieldnames}")
-              writer = csv.writer(dst)
-              writer.writerow(["openTime", "open", "high", "low", "close", "volume", "turnover"])
-              for row in reader:
-                  ts = int(row["timestamp"])
-                  values = [float(row[k]) for k in ("open", "high", "low", "close", "volume", "turnover")]
+          import math
+          import pyarrow.parquet as pq
+          table = pq.read_table("/tmp/BTC_USDT_USDT.parquet")
+          required = {"date", "open", "high", "low", "close", "volume"}
+          if not required.issubset(table.column_names):
+              raise SystemExit(f"Unexpected BTC Parquet columns: {table.column_names}")
+          rows = table.to_pylist()
+          if len(rows) < 1000:
+              raise SystemExit(f"BTC archive unexpectedly short: {len(rows)} rows")
+          rows.sort(key=lambda r: r["date"])
+          with open("market-data/BTCUSDT_240.csv", "w", encoding="utf-8") as out:
+              out.write("openTime,open,high,low,close,volume,turnover\\n")
+              previous = None
+              for row in rows:
+                  ts = int(row["date"].timestamp() * 1000)
+                  values = [float(row[k]) for k in ("open", "high", "low", "close", "volume")]
                   if previous is not None and ts <= previous:
-                      raise SystemExit(f"Duplicate/out-of-order timestamp: {ts}")
+                      raise SystemExit(f"BTC duplicate timestamp: {ts}")
                   if not all(math.isfinite(x) for x in values):
-                      raise SystemExit(f"Non-finite candle at {ts}")
-                  o, h, l, close, volume, turnover = values
-                  if min(o, h, l, close) <= 0 or h < max(o, close, l) or l > min(o, close, h) or volume < 0 or turnover < 0:
-                      raise SystemExit(f"Invalid OHLCV at {ts}")
-                  writer.writerow([ts, *values])
+                      raise SystemExit(f"BTC non-finite value at {ts}")
+                  o, h, l, c, volume = values
+                  if min(o, h, l, c) <= 0 or h < max(o, c, l) or l > min(o, c, h) or volume < 0:
+                      raise SystemExit(f"BTC invalid OHLCV at {ts}")
+                  # Source has no quote-turnover field; volume*close is a documented proxy.
+                  out.write(f"{ts},{o},{h},{l},{c},{volume},{volume*c}\\n")
                   previous = ts
-                  count += 1
-          if count < 1000:
-              raise SystemExit(f"Archive unexpectedly short: {count} rows")
-          print(f"Imported {count} Bybit BTCUSDT 4h candles; last open time ms={previous}")
+          print(f"Imported BTCUSDT 4h Parquet rows={len(rows)}; last={rows[-1]['date']}")
           PY
       - name: Загрузка архива Bybit ETHUSDT 4h
         shell: bash
         run: |
           set -euo pipefail
           curl -fL --retry 3 --retry-delay 2 \
-            https://raw.githubusercontent.com/mestoness/btc-eth-candles-history/master/ETHUSDT_240.csv \
-            -o /tmp/ETHUSDT_240_source.csv
+            https://huggingface.co/datasets/rogerdehe/klines-bybit/resolve/main/futures/4h/ETH_USDT_USDT.parquet \
+            -o /tmp/ETH_USDT_USDT.parquet
           python3 - <<'PY'
-          import csv, math
-          source = "/tmp/ETHUSDT_240_source.csv"
-          target = "market-data/ETHUSDT_240.csv"
-          count = 0
-          previous = None
-          with open(source, newline="", encoding="utf-8") as src, open(target, "w", newline="", encoding="utf-8") as dst:
-              reader = csv.DictReader(src)
-              required = {"timestamp", "open", "high", "low", "close", "volume", "turnover"}
-              if not required.issubset(reader.fieldnames or []):
-                  raise SystemExit(f"Unexpected source columns: {reader.fieldnames}")
-              writer = csv.writer(dst)
-              writer.writerow(["openTime", "open", "high", "low", "close", "volume", "turnover"])
-              for row in reader:
-                  ts = int(row["timestamp"])
-                  values = [float(row[k]) for k in ("open", "high", "low", "close", "volume", "turnover")]
+          import math
+          import pyarrow.parquet as pq
+          table = pq.read_table("/tmp/ETH_USDT_USDT.parquet")
+          required = {"date", "open", "high", "low", "close", "volume"}
+          if not required.issubset(table.column_names):
+              raise SystemExit(f"Unexpected ETH Parquet columns: {table.column_names}")
+          rows = table.to_pylist()
+          if len(rows) < 1000:
+              raise SystemExit(f"ETH archive unexpectedly short: {len(rows)} rows")
+          rows.sort(key=lambda r: r["date"])
+          with open("market-data/ETHUSDT_240.csv", "w", encoding="utf-8") as out:
+              out.write("openTime,open,high,low,close,volume,turnover\\n")
+              previous = None
+              for row in rows:
+                  ts = int(row["date"].timestamp() * 1000)
+                  values = [float(row[k]) for k in ("open", "high", "low", "close", "volume")]
                   if previous is not None and ts <= previous:
-                      raise SystemExit(f"Duplicate/out-of-order timestamp: {ts}")
+                      raise SystemExit(f"ETH duplicate timestamp: {ts}")
                   if not all(math.isfinite(x) for x in values):
-                      raise SystemExit(f"Non-finite candle at {ts}")
-                  o, h, l, close, volume, turnover = values
-                  if min(o, h, l, close) <= 0 or h < max(o, close, l) or l > min(o, close, h) or volume < 0 or turnover < 0:
-                      raise SystemExit(f"Invalid OHLCV at {ts}")
-                  writer.writerow([ts, *values])
+                      raise SystemExit(f"ETH non-finite value at {ts}")
+                  o, h, l, c, volume = values
+                  if min(o, h, l, c) <= 0 or h < max(o, c, l) or l > min(o, c, h) or volume < 0:
+                      raise SystemExit(f"ETH invalid OHLCV at {ts}")
+                  out.write(f"{ts},{o},{h},{l},{c},{volume},{volume*c}\\n")
                   previous = ts
-                  count += 1
-          if count < 1000:
-              raise SystemExit(f"Archive unexpectedly short: {count} rows")
-          print(f"Imported {count} Bybit ETHUSDT 4h candles; last open time ms={previous}")
+          print(f"Imported ETHUSDT 4h Parquet rows={len(rows)}; last={rows[-1]['date']}")
           PY
       - name: Проверка полноты свечей
         run: java -jar cli/build/libs/bot-cli.jar check --symbols BTCUSDT,ETHUSDT --intervals 240 --days 2000 --out market-data

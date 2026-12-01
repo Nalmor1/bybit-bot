@@ -115,7 +115,8 @@ private fun check(o: Map<String, String>) {
         }
         val r = DataQuality.check(candles, interval)
         println("$symbol ${interval.code}: ${r.count} свечей, ${fmt(r.firstOpenTime)} .. ${fmt(r.lastOpenTime)}, " +
-            "пропусков=${r.gaps.size}, дубликатов=${r.duplicates}, битых=${r.badCandles} -> ${if (r.ok) "ОК" else "ПРОБЛЕМЫ"}")
+            "пропусков=${r.gaps.size}, дубликатов=${r.duplicates}, не по порядку=${r.outOfOrder}, " +
+            "битых=${r.badCandles}, неверное время=${r.unalignedTimestamps}, незакрытых=${r.unfinishedCandles} -> ${if (r.ok) "ОК" else "ПРОБЛЕМЫ"}")
         val days = (o["days"] ?: "365").toLong()
         val span = (r.lastOpenTime ?: 0L) - (r.firstOpenTime ?: 0L)
         if (span < days * DAY_MS * 99 / 100) {
@@ -165,9 +166,9 @@ private fun pct(x: Double) = String.format(Locale.US, "%+.2f%%", x * 100)
 private fun printStats(st: Stats, prefix: String = "  ") {
     val pf = if (st.profitFactor.isInfinite()) "inf" else String.format(Locale.US, "%.2f", st.profitFactor)
     println("${prefix}сделок: ${st.trades}, доля прибыльных: ${String.format(Locale.US, "%.1f", st.winRate * 100)}%")
-    println("${prefix}до комиссий: ${pct(st.grossSum)}, комиссии: -${String.format(Locale.US, "%.2f", st.feeSum * 100)}%, итог после комиссий: ${pct(st.netSum)}")
+    println("${prefix}до комиссий (с учётом проскальзывания): ${pct(st.grossSum)}, комиссии: -${String.format(Locale.US, "%.2f", st.feeSum * 100)}%, итог после комиссий: ${pct(st.netSum)}")
     if (st.fundingSum != 0.0) println("${prefix}funding за удержание: ${pct(-st.fundingSum)} (уже учтён в итоге)")
-    println("${prefix}средняя сделка после комиссий: ${String.format(Locale.US, "%+.4f", st.avgNet * 100)}%, profit factor: $pf, макс. просадка: ${String.format(Locale.US, "%.2f", st.maxDrawdown * 100)}%")
+    println("${prefix}средняя сделка после комиссий: ${String.format(Locale.US, "%+.4f", st.avgNet * 100)}%, profit factor: $pf, макс. просадка аддитивного PnL (не equity): ${String.format(Locale.US, "%.2f", st.maxDrawdown * 100)}%")
 }
 
 private fun backtest(o: Map<String, String>) {
@@ -271,6 +272,6 @@ private fun walkforward(o: Map<String, String>) {
     val startIdx = candles.indexOfFirst { it.openTime >= (firstTest ?: Long.MAX_VALUE) }
     if (startIdx >= 0) {
         val bh = candles.last().close / candles[startIdx].open - 1
-        println("Для сравнения: просто купить и держать весь тестовый период: ${pct(bh)}")
+        println("Для сравнения: buy & hold без комиссий, проскальзывания и funding: ${pct(bh)}")
     }
 }

@@ -94,14 +94,16 @@ private fun download(o: Map<String, String>) {
         // Берём только закрытые свечи: текущую (незавершённую) пропускаем.
         val end = now - (now % interval.millis) - 1
         val last = store.lastOpenTime(symbol, interval)
-        val start = if (last != null) last + interval.millis else now - days * DAY_MS
+        // Перекачиваем последние 3 свечи: Bybit может уточнить уже закрытые данные,
+        // а upsert в CSV обновит их без дубликатов.
+        val start = if (last != null) maxOf(0L, last - 3L * interval.millis) else now - days * DAY_MS
         if (start > end) {
             println("$symbol ${interval.code}: данные актуальны")
             continue
         }
         val candles = client.klinesRange(symbol, interval, start, end)
         store.append(symbol, interval, candles)
-        println("$symbol ${interval.code}: добавлено ${candles.size} свечей (${fmt(candles.firstOrNull()?.openTime)} .. ${fmt(candles.lastOrNull()?.openTime)})")
+        println("$symbol ${interval.code}: получено/обновлено ${candles.size} свечей (${fmt(candles.firstOrNull()?.openTime)} .. ${fmt(candles.lastOrNull()?.openTime)})")
     }
 }
 
@@ -212,14 +214,16 @@ private fun downloadDeriv(o: Map<String, String>) {
     for (symbol in symbols(o)) {
         val fName = "${symbol}_funding"
         val fLast = store.lastTime(fName)
-        val fStart = if (fLast != null) fLast + 1 else now - days * DAY_MS
+        // Перекрываем последние сутки, чтобы исправлять повторно опубликованные точки.
+        val fStart = if (fLast != null) maxOf(0L, fLast - DAY_MS) else now - days * DAY_MS
         val funding = client.fundingRange(symbol, fStart, now)
         store.append(fName, funding)
         println("$symbol funding: добавлено ${funding.size} точек (${fmt(funding.firstOrNull()?.time)} .. ${fmt(funding.lastOrNull()?.time)})")
 
         val oName = "${symbol}_oi4h"
         val oLast = store.lastTime(oName)
-        val oStart = if (oLast != null) oLast + 1 else now - days * DAY_MS
+        // Перекрываем два 4h-интервала для безопасного обновления последней истории OI.
+        val oStart = if (oLast != null) maxOf(0L, oLast - 2L * 4L * 60L * 60L * 1000L) else now - days * DAY_MS
         val oi = client.openInterestRange(symbol, "4h", oStart, now)
         store.append(oName, oi)
         println("$symbol OI 4h: добавлено ${oi.size} точек (${fmt(oi.firstOrNull()?.time)} .. ${fmt(oi.lastOrNull()?.time)})")

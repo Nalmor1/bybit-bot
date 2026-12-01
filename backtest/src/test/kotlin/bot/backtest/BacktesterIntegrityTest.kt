@@ -56,6 +56,28 @@ class BacktesterIntegrityTest {
     }
 
     @Test
+    fun unprotectedEntriesReceiveDefaultStopAndRiskBasedPositionSizing() {
+        val bars = listOf(
+            candle(0),
+            candle(60_000, open = 100.0, high = 101.0, low = 97.9, close = 99.0)
+        )
+        val strategy = object : Strategy {
+            override val name = "unprotected-entry"
+            override fun onCandle(history: List<Candle>, position: Position?) =
+                if (history.size == 1) Action.Enter(Side.LONG) else Action.Hold
+        }
+        val trade = Backtester.run(
+            bars, strategy, CostModel(takerFee = 0.0, slippage = 0.0), barMillis = 60_000
+        ).single()
+        assertEquals(ExitReason.STOP, trade.reason)
+        assertEquals(0.02, trade.maxAdverseExcursion, 1e-12)
+        assertEquals(0.25, trade.capitalFraction, 1e-12)
+        val stats = StatsCalc.of(listOf(trade))
+        assertEquals(-0.005, stats.compoundedReturn, 1e-12)
+        assertEquals(0.005, stats.compoundedDrawdown, 1e-12)
+    }
+
+    @Test
     fun derivativeSeriesMustBeSortedFiniteAndUnique() {
         assertFailsWith<IllegalArgumentException> {
             DerivData(listOf(TimedValue(2, 0.1), TimedValue(1, 0.2)), emptyList())

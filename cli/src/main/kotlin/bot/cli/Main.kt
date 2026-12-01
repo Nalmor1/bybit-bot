@@ -206,7 +206,7 @@ private fun backtest(o: Map<String, String>) {
     val trades = Backtester.run(candles, strategy, costs, barMillis = interval.millis)
     println("$symbol ${interval.code}m, ${strategy.name}, период ${fmt(candles.first().openTime)} .. ${fmt(candles.last().openTime)}")
     println("комиссия ${costs.takerFee * 100}% за сторону, проскальзывание ${costs.slippage * 100}% за сторону")
-    println("управление риском: 0,25% капитала на сделку, стоп по умолчанию 2%, без плеча, максимум 100% капитала в позиции; варианты с просадкой обучения выше 15% отбрасываются")
+    println("управление риском: 0,25% капитала на сделку, стоп по умолчанию 2%, без плеча, максимум 100% капитала в позиции; обучение и OOS ограничены просадкой 15%")
     println(if (costs.funding != null) "funding: учтён в P&L" else "funding: не учтён (включить: --funding on)")
     printStats(StatsCalc.of(trades))
     println("(результаты по сделкам взвешены по фактической доле капитала в позиции; плечо не используется)")
@@ -307,6 +307,7 @@ private fun walkforward(o: Map<String, String>) {
         // Do not silently omit settlements from this strategy's P&L when --funding is not set.
         val strategyCosts = if (name == "funding") costs.copy(funding = strategyDerivs) else costs
         val res = WalkForward.run(candles, interval.millis, candidates, trainDays * DAY_MS, testDays * DAY_MS, WARMUP_BARS, strategyCosts, minTrainTrades = minTrainTrades)
+        if (res.haltedByRisk) println("ОСТАНОВКА ПО РИСКУ: вневыборочная просадка достигла 15%; последующие окна остаются без сделок.")
         if (res.windows.isEmpty()) {
             println("Данных мало: нужно больше ${trainDays + testDays} дней")
             return

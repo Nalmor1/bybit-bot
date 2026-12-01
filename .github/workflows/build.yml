@@ -186,11 +186,17 @@ jobs:
           PY
       # Pull official public Bybit funding and open-interest history; keep price-only runs above as baselines.
       - name: Загрузка funding и open interest Bybit
+        id: deriv_download
+        continue-on-error: true
         env:
-          # Use the EEA endpoint: GitHub-hosted runners may originate from US IP space.
+          # Use the EEA endpoint: regional API access may be restricted for this runner.
           BYBIT_BASE_URL: https://api.bybit.eu
         run: java -jar cli/build/libs/bot-cli.jar download-deriv --symbols BTCUSDT,ETHUSDT --days 1460 --out market-data
+      - name: Предупреждение о недоступности derivative API
+        if: steps.deriv_download.outcome != 'success'
+        run: echo "::warning::Bybit funding/OI API unavailable from this runner; derivative-dependent tests are skipped, price-only baselines will still run."
       - name: Проверка рядов funding и open interest
+        if: steps.deriv_download.outcome == 'success'
         shell: bash
         run: |
           python3 - <<'PY'
@@ -226,8 +232,10 @@ jobs:
               sys.exit(1)
           PY
       - name: Walk-forward BTCUSDT с funding и OI
+        if: steps.deriv_download.outcome == 'success'
         run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy all --symbol BTCUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --funding on --out market-data
       - name: Walk-forward ETHUSDT с funding и OI
+        if: steps.deriv_download.outcome == 'success'
         run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy all --symbol ETHUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --funding on --out market-data
       - name: Walk-forward на исторических данных Bybit
         run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy all --symbol BTCUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --out market-data

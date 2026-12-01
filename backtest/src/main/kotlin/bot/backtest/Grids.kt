@@ -4,7 +4,7 @@ import java.util.Locale
 
 /** Фиксированные сетки параметров для walk-forward. Менять их после просмотра результатов нельзя: это подгонка. */
 object Grids {
-    val names = listOf("ema", "breakout", "boll")
+    val names = listOf("ema", "breakout", "trendbreakout", "boll")
 
     /** Стратегии на данных Bybit (funding, open interest): нужны ряды и длина свечи. */
     val derivNames = listOf("funding", "oi")
@@ -14,6 +14,7 @@ object Grids {
     fun byName(name: String, derivs: DerivData? = null, barMillis: Long = 0L): List<Candidate> = when (name) {
         "ema" -> ema()
         "breakout" -> breakout()
+        "trendbreakout" -> trendBreakout()
         "boll" -> boll()
         "funding" -> funding(requireNotNull(derivs) { "для funding нужны данные: сначала download-deriv" }, barMillis)
         "oi" -> oi(requireNotNull(derivs) { "для oi нужны данные: сначала download-deriv" }, barMillis)
@@ -54,6 +55,22 @@ object Grids {
             val label = "Пробой($n)" + (stop?.let { " стоп ${p(it)}%" } ?: "") + (take?.let { " тейк ${p(it)}%" } ?: "")
             out.add(Candidate(label) { Breakout(n, stop, take) })
         }
+        return out
+    }
+
+
+    /** Donchian breakout gated by EMA trend regime; grid fixed before OOS evaluation. */
+    fun trendBreakout(): List<Candidate> {
+        val out = ArrayList<Candidate>()
+        for (n in listOf(20, 50, 100))
+            for ((fast, slow) in listOf(20 to 50, 50 to 100))
+                for (stop in listOf<Double?>(0.003, 0.006, null))
+                    for (take in listOf<Double?>(null, 0.006)) {
+                        val label = "TrendBreakout($n, EMA $fast/$slow)" +
+                            (stop?.let { " стоп ${p(it)}%" } ?: "") +
+                            (take?.let { " тейк ${p(it)}%" } ?: "")
+                        out.add(Candidate(label) { TrendBreakout(n, fast, slow, stop, take) })
+                    }
         return out
     }
 

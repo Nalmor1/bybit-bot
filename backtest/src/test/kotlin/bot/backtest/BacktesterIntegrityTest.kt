@@ -103,8 +103,8 @@ class BacktesterIntegrityTest {
 
     @Test
     fun shortPositionReceivesPositiveFundingWhenRateIsPositive() {
-        val bars = listOf(candle(0), candle(60_000))
-        val funding = DerivData(listOf(TimedValue(60_000, 0.001)), emptyList())
+        val bars = listOf(candle(0), candle(60_000), candle(120_000))
+        val funding = DerivData(listOf(TimedValue(120_000, 0.001)), emptyList())
         val strategy = object : Strategy {
             override val name = "short-on-first"
             override fun onCandle(history: List<Candle>, position: Position?) =

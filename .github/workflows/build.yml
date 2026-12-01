@@ -56,9 +56,7 @@ jobs:
           gh release view data-latest >/dev/null 2>&1 || gh release create data-latest --title "Сборка" --notes "bot-cli.jar, обновляется автоматически"
           gh release upload data-latest bot-cli.jar --clobber
 
-  # Non-blocking end-to-end research run on real public Bybit data.
-  # This is deliberately separate from deterministic tests: exchange/API availability
-  # must not prevent a code change from passing its unit-test and build checks.
+  # Research only consumes externally supplied datasets. No runner-side market-data downloads.
   research:
     if: github.event_name == 'pull_request'
     continue-on-error: true
@@ -75,194 +73,87 @@ jobs:
           gradle-version: 8.10.2
       - name: Сборка исследовательского CLI
         run: gradle :cli:shadowJar --no-daemon
-      # Third-party public Bybit perpetual archive. Convert Parquet into the bot's CSV format.
-      # The source is not official; freshness and structural checks below are mandatory.
-      - name: Установка Parquet reader
-        run: python3 -m pip install --disable-pip-version-check pyarrow
-      - name: Загрузка архива Bybit BTCUSDT 4h
+      - name: Проверка наличия готовых файлов данных
+        id: supplied_data
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p market-data
-          curl -fL --retry 3 --retry-delay 2 \
-            https://huggingface.co/datasets/rogerdehe/klines-bybit/resolve/main/futures/4h/BTC_USDT_USDT.parquet \
-            -o /tmp/BTC_USDT_USDT.parquet
-          python3 - <<'PY'
-          import math
-          import pyarrow.parquet as pq
-          table = pq.read_table("/tmp/BTC_USDT_USDT.parquet")
-          required = {"date", "open", "high", "low", "close", "volume"}
-          if not required.issubset(table.column_names):
-              raise SystemExit(f"Unexpected BTC Parquet columns: {table.column_names}")
-          rows = table.to_pylist()
-          if len(rows) < 1000:
-              raise SystemExit(f"BTC archive unexpectedly short: {len(rows)} rows")
-          rows.sort(key=lambda r: r["date"])
-          with open("market-data/BTCUSDT_240.csv", "w", encoding="utf-8") as out:
-              out.write("openTime,open,high,low,close,volume,turnover\n")
-              previous = None
-              for row in rows:
-                  ts = int(row["date"].timestamp() * 1000)
-                  values = [float(row[k]) for k in ("open", "high", "low", "close", "volume")]
-                  if previous is not None and ts <= previous:
-                      raise SystemExit(f"BTC duplicate timestamp: {ts}")
-                  if not all(math.isfinite(x) for x in values):
-                      raise SystemExit(f"BTC non-finite value at {ts}")
-                  o, h, l, c, volume = values
-                  if min(o, h, l, c) <= 0 or h < max(o, c, l) or l > min(o, c, h) or volume < 0:
-                      raise SystemExit(f"BTC invalid OHLCV at {ts}")
-                  # Source has no quote-turnover field; volume*close is a documented proxy.
-                  out.write(f"{ts},{o},{h},{l},{c},{volume},{volume*c}\n")
-                  previous = ts
-          print(f"Imported BTCUSDT 4h Parquet rows={len(rows)}; last={rows[-1]['date']}")
-          PY
-      - name: Загрузка архива Bybit ETHUSDT 4h
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl -fL --retry 3 --retry-delay 2 \
-            https://huggingface.co/datasets/rogerdehe/klines-bybit/resolve/main/futures/4h/ETH_USDT_USDT.parquet \
-            -o /tmp/ETH_USDT_USDT.parquet
-          python3 - <<'PY'
-          import math
-          import pyarrow.parquet as pq
-          table = pq.read_table("/tmp/ETH_USDT_USDT.parquet")
-          required = {"date", "open", "high", "low", "close", "volume"}
-          if not required.issubset(table.column_names):
-              raise SystemExit(f"Unexpected ETH Parquet columns: {table.column_names}")
-          rows = table.to_pylist()
-          if len(rows) < 1000:
-              raise SystemExit(f"ETH archive unexpectedly short: {len(rows)} rows")
-          rows.sort(key=lambda r: r["date"])
-          with open("market-data/ETHUSDT_240.csv", "w", encoding="utf-8") as out:
-              out.write("openTime,open,high,low,close,volume,turnover\n")
-              previous = None
-              for row in rows:
-                  ts = int(row["date"].timestamp() * 1000)
-                  values = [float(row[k]) for k in ("open", "high", "low", "close", "volume")]
-                  if previous is not None and ts <= previous:
-                      raise SystemExit(f"ETH duplicate timestamp: {ts}")
-                  if not all(math.isfinite(x) for x in values):
-                      raise SystemExit(f"ETH non-finite value at {ts}")
-                  o, h, l, c, volume = values
-                  if min(o, h, l, c) <= 0 or h < max(o, c, l) or l > min(o, c, h) or volume < 0:
-                      raise SystemExit(f"ETH invalid OHLCV at {ts}")
-                  out.write(f"{ts},{o},{h},{l},{c},{volume},{volume*c}\n")
-                  previous = ts
-          print(f"Imported ETHUSDT 4h Parquet rows={len(rows)}; last={rows[-1]['date']}")
-          PY
-      - name: Проверка полноты свечей
-        run: java -jar cli/build/libs/bot-cli.jar check --symbols BTCUSDT,ETHUSDT --intervals 240 --days 2000 --out market-data
-      # Structural integrity is not enough: never publish research based on a stale or too-short archive.
-      - name: Проверка актуальности и покрытия данных
+          required=(
+            market-data/BTCUSDT_240.csv
+            market-data/ETHUSDT_240.csv
+            market-data/BTCUSDT_funding.csv
+            market-data/ETHUSDT_funding.csv
+            market-data/BTCUSDT_oi4h.csv
+            market-data/ETHUSDT_oi4h.csv
+          )
+          missing=0
+          for file in "${required[@]}"; do
+            if [[ ! -s "$file" ]]; then
+              echo "Не найден готовый файл: $file"
+              missing=1
+            else
+              echo "Файл получен извне: $file ($(wc -l < "$file") строк включая заголовок)"
+            fi
+          done
+          if [[ "$missing" -eq 1 ]]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Исследование пропущено: положите все 6 проверенных файлов в market-data. GitHub Actions ничего не скачивает."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Проверка количества, дат и покрытия данных
+        if: steps.supplied_data.outputs.ready == 'true'
         shell: bash
         run: |
           python3 - <<'PY'
-          import csv, datetime, sys
-          now = datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000
-          requirements = {"BTCUSDT": 2100, "ETHUSDT": 1460}
-          failures = []
-          for symbol, min_days in requirements.items():
+          import csv, datetime, math, sys
+          UTC = datetime.timezone.utc
+          now = datetime.datetime.now(UTC).timestamp() * 1000
+          errors = []
+          for symbol, minimum_days in (("BTCUSDT", 2100), ("ETHUSDT", 1460)):
               path = f"market-data/{symbol}_240.csv"
-              with open(path, newline="", encoding="utf-8") as f:
-                  rows = list(csv.DictReader(f))
-              if not rows:
-                  failures.append(f"{symbol}: empty dataset")
-                  continue
-              first = int(rows[0]["openTime"])
-              last = int(rows[-1]["openTime"])
-              age_days = (now - last) / 86_400_000
-              span_days = (last - first) / 86_400_000
-              print(f"{symbol}: first={datetime.datetime.fromtimestamp(first/1000, datetime.timezone.utc).isoformat()}, "
-                    f"last={datetime.datetime.fromtimestamp(last/1000, datetime.timezone.utc).isoformat()}, "
-                    f"age={age_days:.1f}d, span={span_days:.1f}d")
-              if age_days > 7:
-                  failures.append(f"{symbol}: latest candle is {age_days:.1f} days old (limit 7)")
-              if span_days < min_days * 0.99:
-                  failures.append(f"{symbol}: only {span_days:.1f} days available; need at least {min_days * 0.99:.1f}")
-          if failures:
-              print("Research blocked: " + "; ".join(failures), file=sys.stderr)
-              sys.exit(1)
-          PY
-      # Pull official public Bybit funding and open-interest history; keep price-only runs above as baselines.
-      - name: Загрузка funding и open interest Bybit
-        id: deriv_download
-        continue-on-error: true
-        env:
-          # Use the EEA endpoint: regional API access may be restricted for this runner.
-          BYBIT_BASE_URL: https://api.bybit.eu
-        run: java -jar cli/build/libs/bot-cli.jar download-deriv --symbols BTCUSDT,ETHUSDT --days 1460 --out market-data
-      - name: Предупреждение о недоступности derivative API
-        if: steps.deriv_download.outcome != 'success'
-        run: echo "::warning::Bybit funding/OI API unavailable from this runner; derivative-dependent tests are skipped, price-only baselines will still run."
-      - name: Проверка рядов funding и open interest
-        if: steps.deriv_download.outcome == 'success'
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import csv, datetime, os, sys
-          now = datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000
-          failures = []
+              with open(path, newline="", encoding="utf-8") as f: rows = list(csv.DictReader(f))
+              if not rows: errors.append(f"{path}: пустой файл"); continue
+              times = [int(r["openTime"]) for r in rows]
+              if times != sorted(set(times)): errors.append(f"{path}: timestamps не уникальны/не отсортированы")
+              first, last = times[0], times[-1]
+              span, age = (last-first)/86_400_000, (now-last)/86_400_000
+              print(f"{path}: candles={len(rows)}, first={datetime.datetime.fromtimestamp(first/1000,UTC).isoformat()}, last={datetime.datetime.fromtimestamp(last/1000,UTC).isoformat()}, span={span:.1f}d, age={age:.2f}d")
+              if span < minimum_days*0.99: errors.append(f"{path}: недостаточный охват {span:.1f}d")
+              if age > 7: errors.append(f"{path}: устаревшие свечи ({age:.1f}d)")
           for symbol in ("BTCUSDT", "ETHUSDT"):
               for kind in ("funding", "oi4h"):
                   path = f"market-data/{symbol}_{kind}.csv"
-                  if not os.path.exists(path):
-                      print(f"{symbol} {kind}: отсутствует")
-                      if kind == "funding":
-                          failures.append(f"{symbol}: funding file missing")
-                      continue
-                  with open(path, newline="", encoding="utf-8") as f:
-                      rows = list(csv.DictReader(f))
-                  if not rows:
-                      print(f"{symbol} {kind}: пуст")
-                      if kind == "funding":
-                          failures.append(f"{symbol}: funding empty")
-                      continue
-                  times = [int(row["time"]) for row in rows]
-                  if times != sorted(set(times)):
-                      failures.append(f"{symbol} {kind}: timestamps not strictly increasing")
-                  age_days = (now - times[-1]) / 86_400_000
-                  span_days = (times[-1] - times[0]) / 86_400_000
-                  print(f"{symbol} {kind}: points={len(rows)}, span={span_days:.1f}d, "
-                        f"last={datetime.datetime.fromtimestamp(times[-1]/1000, datetime.timezone.utc).isoformat()}, age={age_days:.1f}d")
-                  if kind == "funding" and age_days > 7:
-                      failures.append(f"{symbol}: funding is stale ({age_days:.1f} days)")
-          if failures:
-              print("Derivative data validation failed: " + "; ".join(failures), file=sys.stderr)
+                  with open(path, newline="", encoding="utf-8") as f: rows = list(csv.DictReader(f))
+                  if not rows: errors.append(f"{path}: пустой файл"); continue
+                  try:
+                      times = [int(r["time"]) for r in rows]
+                      values = [float(r["value"]) for r in rows]
+                  except Exception as e:
+                      errors.append(f"{path}: схема должна быть time,value ({e})"); continue
+                  if times != sorted(set(times)): errors.append(f"{path}: timestamps не уникальны/не отсортированы")
+                  if not all(math.isfinite(v) for v in values): errors.append(f"{path}: NaN/Inf")
+                  first, last = times[0], times[-1]
+                  span, age = (last-first)/86_400_000, (now-last)/86_400_000
+                  print(f"{path}: points={len(rows)}, first={datetime.datetime.fromtimestamp(first/1000,UTC).isoformat()}, last={datetime.datetime.fromtimestamp(last/1000,UTC).isoformat()}, span={span:.1f}d, age={age:.2f}d")
+                  if span < 1400: errors.append(f"{path}: охват меньше 1400 дней ({span:.1f}d)")
+                  if age > 7: errors.append(f"{path}: ряд устарел ({age:.1f}d)")
+          if errors:
+              print("Данные не прошли проверку:", *errors, sep="\n- ", file=sys.stderr)
               sys.exit(1)
           PY
+      - name: Проверка свечей средствами бота
+        if: steps.supplied_data.outputs.ready == 'true'
+        run: java -jar cli/build/libs/bot-cli.jar check --symbols BTCUSDT,ETHUSDT --intervals 240 --days 2000 --out market-data
       - name: Walk-forward BTCUSDT с funding и OI
-        if: steps.deriv_download.outcome == 'success'
+        if: steps.supplied_data.outputs.ready == 'true'
         run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy all --symbol BTCUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --funding on --out market-data
       - name: Walk-forward ETHUSDT с funding и OI
-        if: steps.deriv_download.outcome == 'success'
+        if: steps.supplied_data.outputs.ready == 'true'
         run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy all --symbol ETHUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --funding on --out market-data
-      - name: Walk-forward на исторических данных Bybit
-        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy all --symbol BTCUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --out market-data
-      # Cost sensitivity: test whether the selected price-based strategies survive
-      # materially higher execution costs. These are stress assumptions, not fee quotes.
-      - name: Walk-forward при повышенных комиссиях
-        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy all --symbol BTCUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --fee 0.001 --slip 0.0002 --out market-data
-      - name: Walk-forward при стрессовых издержках
-        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy all --symbol BTCUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --fee 0.001 --slip 0.0005 --out market-data
-      # Longer history checks whether the result depends on the most recent four-year regime.
-      - name: Walk-forward BTCUSDT на всём архиве
-        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy all --symbol BTCUSDT --interval 240 --train-days 120 --test-days 60 --days 2100 --out market-data
-      # ETH is an independent market sample to check whether the edge generalizes beyond BTC.
-      - name: Walk-forward ETHUSDT на четырёхлетнем окне
-        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy all --symbol ETHUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --out market-data
-      - name: Walk-forward ETHUSDT при повышенных издержках
-        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy all --symbol ETHUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --fee 0.001 --slip 0.0002 --out market-data
-
-      # Fixed TraderXO scanner EMA 12/25. The simulator still applies its standard 2% protective stop.
-      # This is an isolated fixed-parameter OOS test, not the EMA-family parameter-selection result above.
       - name: Fixed EMA 12/25 BTC four-year baseline
-        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy ema12_25 --symbol BTCUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --out market-data
-      - name: Fixed EMA 12/25 BTC higher costs
-        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy ema12_25 --symbol BTCUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --fee 0.001 --slip 0.0002 --out market-data
-      - name: Fixed EMA 12/25 BTC longer history
-        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy ema12_25 --symbol BTCUSDT --interval 240 --train-days 120 --test-days 60 --days 2100 --out market-data
+        if: steps.supplied_data.outputs.ready == 'true'
+        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy ema12_25 --symbol BTCUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --funding on --out market-data
       - name: Fixed EMA 12/25 ETH four-year baseline
-        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy ema12_25 --symbol ETHUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --out market-data
-      - name: Fixed EMA 12/25 ETH higher costs
-        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy ema12_25 --symbol ETHUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --fee 0.001 --slip 0.0002 --out market-data
+        if: steps.supplied_data.outputs.ready == 'true'
+        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy ema12_25 --symbol ETHUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --funding on --out market-data

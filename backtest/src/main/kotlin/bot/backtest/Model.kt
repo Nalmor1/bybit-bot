@@ -13,7 +13,7 @@ internal fun validateProtectivePercents(stopPct: Double?, takePct: Double?) {
     }
 }
 
-/** Открытая позиция. Размер условно равен 1, все результаты считаются долей от суммы входа (без плеча). */
+/** Открытая позиция. capitalFraction — доля текущего капитала, задействованная в позиции. */
 data class Position(
     val side: Side,
     val entryPrice: Double,
@@ -21,7 +21,22 @@ data class Position(
     val takePrice: Double?,
     val entryTime: Long,
     val entryIndex: Int,
+    val capitalFraction: Double = 1.0,
+    var maxAdverseExcursion: Double = 0.0,
 )
+
+/** Консервативное управление риском для каждой отдельной сделки. */
+data class RiskConfig(
+    val riskPerTrade: Double = 0.005,
+    val defaultStopPct: Double = 0.02,
+    val maxPositionFraction: Double = 1.0,
+) {
+    init {
+        require(riskPerTrade.isFinite() && riskPerTrade > 0.0 && riskPerTrade < 1.0)
+        require(defaultStopPct.isFinite() && defaultStopPct > 0.0 && defaultStopPct < 1.0)
+        require(maxPositionFraction.isFinite() && maxPositionFraction > 0.0 && maxPositionFraction <= 1.0)
+    }
+}
 
 sealed interface Action {
     data object Hold : Action
@@ -79,4 +94,8 @@ data class Trade(
     val reason: ExitReason,
     /** Funding, уплаченный за удержание (плюс = заплатили, минус = получили). Уже вычтен из net. */
     val funding: Double = 0.0,
+    /** Доля капитала, задействованная в этой сделке; без плеча. */
+    val capitalFraction: Double = 1.0,
+    /** Максимальное неблагоприятное движение цены от входа, до исполнения защитного стопа. */
+    val maxAdverseExcursion: Double = 0.0,
 )

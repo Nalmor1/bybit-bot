@@ -30,21 +30,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p data
+          mkdir -p market-data
           gh release download data-latest -p data.zip -D /tmp --clobber || echo "Предыдущих данных нет"
           if [ -f /tmp/data.zip ]; then unzip -q -o /tmp/data.zip -d .; fi
 
       - name: Загрузка (365 дней для первого запуска, далее докачка)
         shell: bash
-        run: java -jar cli/build/libs/bot-cli.jar download --symbols BTCUSDT,ETHUSDT --intervals 15,60,240 --days 365 | tee download.txt
+        run: java -jar cli/build/libs/bot-cli.jar download --symbols BTCUSDT,ETHUSDT --intervals 1,3,5,15,60,240 --days 365 | tee download.txt
 
       - name: Повторный запуск (проверка докачки)
         shell: bash
-        run: java -jar cli/build/libs/bot-cli.jar download --symbols BTCUSDT,ETHUSDT --intervals 15,60,240 --days 365 | tee incremental.txt
+        run: java -jar cli/build/libs/bot-cli.jar download --symbols BTCUSDT,ETHUSDT --intervals 1,3,5,15,60,240 --days 365 | tee incremental.txt
 
       - name: Проверка качества данных
         shell: bash
-        run: java -jar cli/build/libs/bot-cli.jar check --symbols BTCUSDT,ETHUSDT --intervals 15,60,240 | tee check.txt
+        run: java -jar cli/build/libs/bot-cli.jar check --symbols BTCUSDT,ETHUSDT --intervals 1,3,5,15,60,240 | tee check.txt
 
       - name: Публикация в Releases
         shell: bash
@@ -52,7 +52,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp cli/build/libs/bot-cli.jar bot-cli.jar
-          zip -qr data.zip data
+          zip -qr data.zip market-data
           gh release view data-latest >/dev/null 2>&1 || gh release create data-latest --title "Сборка и данные" --notes "Обновляется автоматически"
           gh release upload data-latest bot-cli.jar data.zip download.txt incremental.txt check.txt --clobber
 

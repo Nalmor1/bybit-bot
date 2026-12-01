@@ -29,8 +29,8 @@ private fun usage() {
     println(
         """
         Команды:
-          download [--symbols BTCUSDT,ETHUSDT] [--intervals 15,60,240] [--days 365] [--out data]
-          check    [--symbols BTCUSDT,ETHUSDT] [--intervals 15,60,240] [--out data]
+          download [--symbols BTCUSDT,ETHUSDT] [--intervals 1,3,5,15,60,240] [--days 365] [--out market-data]
+          check    [--symbols BTCUSDT,ETHUSDT] [--intervals 1,3,5,15,60,240] [--out market-data]
         Адрес API можно сменить переменной окружения BYBIT_BASE_URL.
         """.trimIndent()
     )
@@ -52,14 +52,14 @@ private fun symbols(o: Map<String, String>) =
     (o["symbols"] ?: "BTCUSDT,ETHUSDT").split(',').map { it.trim().uppercase() }.filter { it.isNotEmpty() }
 
 private fun intervals(o: Map<String, String>) =
-    (o["intervals"] ?: "15,60,240").split(',').map { Interval.fromCode(it.trim()) }
+    (o["intervals"] ?: "1,3,5,15,60,240").split(',').map { Interval.fromCode(it.trim()) }
 
 private fun fmt(ms: Long?) = ms?.let { Instant.ofEpochMilli(it).toString() } ?: "-"
 
 private fun download(o: Map<String, String>) {
     val base = System.getenv("BYBIT_BASE_URL") ?: "https://api.bybit.com"
     val client = BybitPublicClient(base)
-    val store = CsvCandleStore(File(o["out"] ?: "data"))
+    val store = CsvCandleStore(File(o["out"] ?: "market-data"))
     val days = (o["days"] ?: "365").toLong()
 
     for (symbol in symbols(o)) for (interval in intervals(o)) {
@@ -79,7 +79,7 @@ private fun download(o: Map<String, String>) {
 }
 
 private fun check(o: Map<String, String>) {
-    val store = CsvCandleStore(File(o["out"] ?: "data"))
+    val store = CsvCandleStore(File(o["out"] ?: "market-data"))
     for (symbol in symbols(o)) for (interval in intervals(o)) {
         val candles = store.load(symbol, interval)
         if (candles.isEmpty()) {

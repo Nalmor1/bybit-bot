@@ -80,7 +80,7 @@ class BacktesterIntegrityTest {
     }
 
     @Test
-    fun compoundedDrawdownIncludesFavourablePeakBeforeAdverseStopWithinCandle() {
+    fun closedTradeDrawdownDoesNotInventIntrabarOrderFromMaeAndMfe() {
         val bars = listOf(
             candle(0),
             candle(60_000, open = 100.0, high = 101.0, low = 97.9, close = 99.0)
@@ -99,11 +99,9 @@ class BacktesterIntegrityTest {
         assertEquals(0.02, trade.maxAdverseExcursion, 1e-12)
         assertEquals(0.125, trade.capitalFraction, 1e-12)
         assertEquals(-0.0025, stats.compoundedReturn, 1e-12)
-        // Peak equity is 1 + 0.125 * 1%; trough equity is 1 - 0.125 * 2%.
-        assertEquals(1.0 - 0.9975 / 1.00125, stats.compoundedDrawdown, 1e-12)
-        assertTrue(stats.compoundedDrawdown > -stats.compoundedReturn)
+        // MAE/MFE have no timestamps; report only observed closed-trade equity drawdown.
+        assertEquals(0.0025, stats.compoundedDrawdown, 1e-12)
     }
-
     @Test
     fun walkForwardRejectsCandidateWhoseTrainingDrawdownExceedsLimit() {
         val bars = (0..160).map { i ->
@@ -197,8 +195,8 @@ class BacktesterIntegrityTest {
         assertEquals(ExitReason.STOP, gapTrade.reason)
         assertEquals(80.0, gapTrade.exitPrice, 1e-12)
         assertEquals(0.20, gapTrade.maxAdverseExcursion, 1e-12)
-        // The breaker halts subsequent trading, but a stop cannot cap a gap-through loss.
-        assertTrue(StatsCalc.of(result.oosTrades).compoundedDrawdown > threshold)
+        // The realised gap loss is included in closed-trade equity and trips the breaker.
+        assertTrue(StatsCalc.of(result.oosTrades).compoundedDrawdown >= threshold)
         assertTrue(result.windows.drop(1).all { it.testStats.trades == 0 })
     }
 

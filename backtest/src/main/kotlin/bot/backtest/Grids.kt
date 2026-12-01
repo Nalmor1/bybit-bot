@@ -43,7 +43,7 @@ object Grids {
 
     fun ema(): List<Candidate> {
         val out = ArrayList<Candidate>()
-        for (f in listOf(5, 8, 12)) for (s in listOf(21, 34, 55)) for (stop in listOf<Double?>(null, 0.004)) {
+        for (f in listOf(5, 8, 12)) for (s in listOf(21, 25, 34, 55)) for (stop in listOf<Double?>(null, 0.004)) {
             out.add(Candidate("EMA($f/$s)" + (stop?.let { " стоп ${p(it)}%" } ?: "")) { EmaCross(f, s, stop) })
         }
         return out

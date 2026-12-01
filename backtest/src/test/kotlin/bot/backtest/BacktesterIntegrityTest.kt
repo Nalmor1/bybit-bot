@@ -20,8 +20,8 @@ class BacktesterIntegrityTest {
         }
         val trades = Backtester.run(bars, strategy, tradeFrom = 120_000, barMillis = 60_000)
         assertEquals(1, trades.size)
-        assertEquals(120_000, trades.single().entryTime)
-        assertEquals(240_000, trades.single().exitTime)
+        assertEquals(120_000L, trades.single().entryTime)
+        assertEquals(240_000L, trades.single().exitTime)
     }
 
     @Test
@@ -34,7 +34,7 @@ class BacktesterIntegrityTest {
                 if (history.size == 1) Action.Enter(Side.LONG) else Action.Hold
         }
         val trade = Backtester.run(bars, strategy, CostModel(takerFee = 0.0, slippage = 0.0, funding = funding), barMillis = 60_000).single()
-        assertEquals(120_000, trade.exitTime)
+        assertEquals(120_000L, trade.exitTime)
         assertEquals(0.001, trade.funding, 1e-12)
         assertEquals(-0.001, trade.net, 1e-12)
     }

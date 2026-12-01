@@ -109,7 +109,7 @@ object WalkForward {
             }
 
             oos.addAll(acceptedTrades)
-            val traded = best != null && !(standAsideIfLosing && trainStats.netSum <= 0.0)
+            val traded = acceptedTrades.isNotEmpty()
             windows.add(WfWindow(trainFrom, testFrom, testTo, if (traded) best?.label else null, trainStats, StatsCalc.of(acceptedTrades)))
             trainFrom += testMs
         }

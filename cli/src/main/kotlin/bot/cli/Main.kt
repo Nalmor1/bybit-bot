@@ -257,7 +257,7 @@ private fun loadDerivs(o: Map<String, String>, symbol: String, strategy: String)
 }
 
 private fun downloadDeriv(o: Map<String, String>) {
-    val base = System.getenv("BYBIT_BASE_URL") ?: "https://api.bybit.com"
+    val base = System.getenv("BYBIT_BASE_URL") ?: "https://api.bybit.eu"
     val client = BybitPublicClient(base)
     val store = CsvSeriesStore(File(o["out"] ?: "market-data"))
     val days = (o["days"] ?: "1460").toLong().also { require(it > 0) { "--days должен быть больше 0" } }

@@ -334,3 +334,58 @@ Required diagnostic work:
 5. Consider a conservative portfolio emergency policy, but do not assume any software rule can guarantee a fixed loss cap through exchange outages, discontinuous markets or unavailable liquidity.
 
 This is a risk-model limitation to measure and communicate, not something to "fix" by suppressing the observed drawdown.
+
+
+## CI research run findings — 1 Dec 2026
+
+Run: https://github.com/Nalmor1/bybit-bot/actions/runs/46698274511
+
+### Data provenance and freshness limitation
+
+The research job imported the public mirror `mestoness/btc-eth-candles-history`, not fresh candles from the Bybit API. The imported data passed structural integrity checks (zero gaps, duplicates, out-of-order rows, malformed candles, unaligned timestamps and unfinished candles), but it is stale:
+- BTCUSDT 4h: 12,489 candles, 2020-03-25 08:00 UTC through 2025-12-05 16:00 UTC.
+- ETHUSDT 4h: 10,361 candles, 2021-03-15 00:00 UTC through 2025-12-05 16:00 UTC.
+- As of this run (2026-12-01), both series stop almost a year before the run date.
+- The 2,100-day coverage check also reported ETH had only 1,726 days, short by 274 days. The check emitted a warning but the workflow continued.
+- Funding and open-interest series were not imported. The run log explicitly reports funding as -0.00%; the price-strategy PnL does not include funding cashflows.
+
+Thus "data quality passed" means structural integrity of the available archive, **not** freshness or complete requested history. These results are exploratory only and must be rerun after obtaining recent Bybit-native data.
+
+### Observed walk-forward results
+
+All runs used 4h candles, 120-day training windows, 60-day test windows, minimum 3 training trades, risk sizing target 0.25% equity per trade, and the OOS drawdown stop set to 15%. Returns below are the CLI's risk-weighted net PnL; DD is the reported compounded equity drawdown including intratrade excursions.
+
+| Market / scenario | EMA | Breakout | TrendBreakout | Bollinger |
+|---|---:|---:|---:|---:|
+| BTC, 1,460d, fee 0.055%/side, slip 0.01%/side | +6.96% / DD 15.92% | +17.63% / 19.00% | +20.66% / 19.00% | -3.03% / 9.27% |
+| BTC, 1,460d, fee 0.10%/side, slip 0.02%/side | -8.50% / 15.02% | +12.77% / 15.77% | +15.88% / 15.77% | -5.18% / 7.85% |
+| BTC, 1,460d, fee 0.10%/side, slip 0.05%/side | -0.40% / 12.56% | +18.25% / 22.56% | +36.62% / 22.56% | -4.09% / 6.88% |
+| BTC, 2,100d, default costs | +5.55% / 15.21% | +30.51% / 14.75% | +26.69% / 14.75% | -13.90% / 15.13% |
+| ETH, 1,460d, default costs | +18.42% / 26.81% | -4.03% / 15.13% | +14.16% / 14.12% | -9.59% / 15.13% |
+| ETH, 1,460d, fee 0.10%/side, slip 0.02%/side | +9.06% / 23.30% | +3.35% / 8.91% | -4.77% / 12.17% | -15.97% / 15.08% |
+
+These are not comparable to one another as a clean leaderboard: BTC's 2,100-day run uses a longer period than the 1,460-day runs; cost scenarios intentionally differ; and the sample ends in December 2025. Buy-and-hold comparisons were BTC +95.79% over the 1,460-day slice, BTC +844.56% over the longer archive, and ETH -12.01% over the 1,460-day slice, all before fees/slippage/funding.
+
+### Interpretation
+
+- Bollinger is negative in every reported scenario and is not a promotion candidate in its current form.
+- EMA's ETH drawdown (26.81%, rising to 23.30% under higher costs) is materially beyond the nominal 15% OOS breaker.
+- Breakout and TrendBreakout have attractive historical return/PF snapshots in some BTC runs, but several have only 27–34 trades and five active windows; this is far too little evidence for promotion.
+- TrendBreakout's long BTC result is +26.69% with 14.75% DD, but the result is from stale data, excludes funding, and has not passed independent recent holdout or shadow execution.
+- Median active-window returns are often negative even when cumulative returns are positive. Reported cumulative performance is concentrated in a small number of windows and needs concentration analysis.
+- Do not use any of these results as evidence of a live trading edge or as a basis for real-money orders.
+
+### Drawdown breaker and gap risk
+
+The code path is now understood more precisely: both `WalkForward` and `StatsCalc` track intratrade favorable and adverse equity excursions. The OOS breaker retains the trade that crosses the threshold, then halts later windows. If one trade gaps through its stop, the loss can be much larger than the risk estimate; the breaker cannot retroactively cap it. This is a genuine execution-risk overshoot, not proof by itself of a bookkeeping bug.
+
+A new deterministic test is being added for an OOS long position that gaps from 100 to 80 through a 2% stop: the breaker must halt subsequent trading, while the realised drawdown is allowed to exceed the configured threshold. The CLI is also being extended to print the trade responsible for the worst drawdown, so the historical ETH overshoot can be traced to its actual entry/exit timestamps, prices and excursions.
+
+### Required next actions
+
+1. Confirm the new gap-through-stop test and diagnostic CLI output pass CI.
+2. Use the diagnostic to identify the exact ETH EMA trade responsible for the 26.81% reported drawdown.
+3. Replace or supplement the stale mirror with a verifiably fresh Bybit-native data source; reject research runs whose latest candle is stale or whose requested date coverage is incomplete.
+4. Add funding history and model funding cashflows for all strategies, not only FundingFade.
+5. Re-run all scenarios on aligned date ranges, with cost/funding stress and enough observations; add trade concentration and per-window distribution reports.
+6. Only after these steps, decide whether to test regime filters, ATR stops or portfolio-level exposure controls.

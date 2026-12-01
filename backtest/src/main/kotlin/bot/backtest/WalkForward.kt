@@ -96,6 +96,8 @@ object WalkForward {
             for (trade in testTrades) {
                 acceptedTrades.add(trade)
                 val fraction = trade.capitalFraction.coerceIn(0.0, 1.0)
+                val favorableEquity = oosEquity * (1.0 + fraction * trade.maxFavorableExcursion)
+                if (favorableEquity > oosPeak) oosPeak = favorableEquity
                 val adverseLoss = trade.maxAdverseExcursion + trade.fees + trade.funding.coerceAtLeast(0.0)
                 val adverseEquity = oosEquity * (1.0 - fraction * adverseLoss)
                 val adverseDrawdown = 1.0 - adverseEquity / oosPeak

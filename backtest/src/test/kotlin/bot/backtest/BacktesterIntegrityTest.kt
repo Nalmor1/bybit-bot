@@ -166,7 +166,7 @@ class BacktesterIntegrityTest {
     @Test
     fun oosDrawdownBreakerStopsAfterGapThroughStopButCannotCapGapLoss() {
         val bars = (0..44).map { i ->
-            if (i == 5) candle(i * 60_000L, open = 80.0, high = 80.0, low = 80.0, close = 80.0)
+            if (i == 6) candle(i * 60_000L, open = 80.0, high = 80.0, low = 80.0, close = 80.0)
             else candle(i * 60_000L)
         }
         val candidate = Candidate("always-long") {

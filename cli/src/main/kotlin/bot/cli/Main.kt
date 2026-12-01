@@ -186,7 +186,7 @@ private fun printStats(st: Stats, prefix: String = "  ") {
     println("${prefix}до комиссий (с учётом проскальзывания): ${pct(st.grossSum)}, комиссии: -${String.format(Locale.US, "%.2f", st.feeSum * 100)}%, итог после комиссий: ${pct(st.netSum)}")
     if (st.fundingSum != 0.0) println("${prefix}funding за удержание: ${pct(-st.fundingSum)} (уже учтён в итоге)")
     println("${prefix}средняя сделка после комиссий: ${String.format(Locale.US, "%+.4f", st.avgNet * 100)}%, profit factor: $pf, макс. просадка аддитивного PnL (не equity): ${String.format(Locale.US, "%.2f", st.maxDrawdown * 100)}%")
-    println("${prefix}сложный процент при реинвестировании 100% капитала: ${pct(st.compoundedReturn)}, реализованная просадка капитала: ${String.format(Locale.US, "%.2f", st.compoundedDrawdown * 100)}% (без внутрисделочной просадки)")
+    println("${prefix}доходность при риске 0,5% капитала на сделку: ${pct(st.compoundedReturn)}, максимальная просадка капитала с учётом движения внутри сделки: ${String.format(Locale.US, "%.2f", st.compoundedDrawdown * 100)}%")
 }
 
 private fun backtest(o: Map<String, String>) {
@@ -206,6 +206,7 @@ private fun backtest(o: Map<String, String>) {
     val trades = Backtester.run(candles, strategy, costs, barMillis = interval.millis)
     println("$symbol ${interval.code}m, ${strategy.name}, период ${fmt(candles.first().openTime)} .. ${fmt(candles.last().openTime)}")
     println("комиссия ${costs.takerFee * 100}% за сторону, проскальзывание ${costs.slippage * 100}% за сторону")
+    println("управление риском: 0,5% капитала на сделку, стоп по умолчанию 2%, без плеча, максимум 100% капитала в позиции")
     println(if (costs.funding != null) "funding: учтён в P&L" else "funding: не учтён (включить: --funding on)")
     printStats(StatsCalc.of(trades))
     println("(суммы — в % от размера позиции, без плеча)")
@@ -318,7 +319,7 @@ private fun walkforward(o: Map<String, String>) {
             println("$name (${candidates.size} вариантов): вариант выбран в $selectedWindows из ${res.windows.size} окон, " +
                 "реально торговали в ${activeWindows.size}, сделок ${st.trades}, " +
                 "до комиссий ${pct(st.grossSum)}, комиссии -${String.format(Locale.US, "%.2f", st.feeSum * 100)}%, funding ${pct(-st.fundingSum)}, итог ${pct(st.netSum)}, PF $pf")
-            println("  реинвестирование 100% капитала: ${pct(st.compoundedReturn)}, реализованная просадка капитала: ${String.format(Locale.US, "%.2f", st.compoundedDrawdown * 100)}% (без внутрисделочной просадки)")
+            println("  риск 0,5% капитала на сделку: ${pct(st.compoundedReturn)}, просадка капитала с учётом внутрисделочного движения: ${String.format(Locale.US, "%.2f", st.compoundedDrawdown * 100)}%")
             val activeReturns = activeWindows.map { it.testStats.netSum }.sorted()
             val medianActive = when {
                 activeReturns.isEmpty() -> 0.0

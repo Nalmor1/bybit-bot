@@ -8,18 +8,14 @@ data class WfWindow(
     val trainFrom: Long,
     val testFrom: Long,
     val testTo: Long,
-    val bestLabel: String?, // null: на обучении все варианты в минусе, в тесте стоим в стороне
+    val bestLabel: String?,
     val trainStats: Stats,
     val testStats: Stats,
 )
 
 data class WfResult(val windows: List<WfWindow>, val oosTrades: List<Trade>)
 
-/**
- * Скользящая проверка: на окне обучения выбираем лучший вариант параметров (по чистому результату),
- * затем торгуем им на СЛЕДУЮЩЕМ окне, которое при выборе не использовалось. Окна сдвигаются на длину теста.
- * Перед тестом даём стратегии warmupBars свечей для прогрева индикаторов; сделки до начала теста не засчитываются.
- */
+/** Rolling walk-forward selection. OOS warmup updates indicators but cannot execute pre-test trades. */
 object WalkForward {
     fun run(
         candles: List<Candle>,
@@ -31,8 +27,16 @@ object WalkForward {
         costs: CostModel,
         standAsideIfLosing: Boolean = true,
     ): WfResult {
+        require(barMillis > 0L) { "barMillis должен быть положительным" }
+        require(trainMs > 0L) { "trainMs должен быть положительным" }
+        require(testMs > 0L) { "testMs должен быть положительным" }
+        require(warmupBars >= 0) { "warmupBars не может быть отрицательным" }
         require(candidates.isNotEmpty()) { "нет вариантов параметров" }
         if (candles.isEmpty()) return WfResult(emptyList(), emptyList())
+        require(candles.zipWithNext().all { (a, b) -> b.openTime > a.openTime }) {
+            "свечи должны быть строго отсортированы по openTime без дубликатов"
+        }
+
         val windows = ArrayList<WfWindow>()
         val oos = ArrayList<Trade>()
         val first = candles.first().openTime
@@ -47,30 +51,30 @@ object WalkForward {
             var best: Candidate? = null
             var bestStats: Stats? = null
             for (cand in candidates) {
-                val st = StatsCalc.of(Backtester.run(trainSlice, cand.create(), costs))
+                val st = StatsCalc.of(Backtester.run(trainSlice, cand.create(), costs, barMillis = barMillis))
                 if (bestStats == null || st.netSum > bestStats.netSum) {
                     best = cand
                     bestStats = st
                 }
             }
             val trainStats = bestStats ?: StatsCalc.of(emptyList())
-
-            val testTrades: List<Trade> =
-                if (best == null || (standAsideIfLosing && trainStats.netSum <= 0)) emptyList()
+            val testTrades =
+                if (best == null || (standAsideIfLosing && trainStats.netSum <= 0.0)) emptyList()
                 else {
                     val from = maxOf(0, lowerBound(candles, testFrom) - warmupBars)
                     val slice = candles.subList(from, lowerBound(candles, testTo))
-                    Backtester.run(slice, best.create(), costs).filter { it.entryTime >= testFrom }
+                    Backtester.run(slice, best.create(), costs, tradeFrom = testFrom, barMillis = barMillis)
                 }
+
             oos.addAll(testTrades)
-            val traded = best != null && !(standAsideIfLosing && trainStats.netSum <= 0)
+            val traded = best != null && !(standAsideIfLosing && trainStats.netSum <= 0.0)
             windows.add(WfWindow(trainFrom, testFrom, testTo, if (traded) best?.label else null, trainStats, StatsCalc.of(testTrades)))
             trainFrom += testMs
         }
         return WfResult(windows, oos)
     }
 
-    /** Индекс первой свечи с openTime >= t. */
+    /** Index of first candle with openTime >= t. */
     private fun lowerBound(candles: List<Candle>, t: Long): Int {
         var lo = 0
         var hi = candles.size

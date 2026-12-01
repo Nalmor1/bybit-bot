@@ -96,6 +96,10 @@ object Backtester {
         }
         val adverse = if (long) 1.0 - adversePrice / pos.entryPrice else adversePrice / pos.entryPrice - 1.0
         pos.maxAdverseExcursion = maxOf(pos.maxAdverseExcursion, adverse.coerceAtLeast(0.0))
+
+        val favorablePrice = if (long) c.high else c.low
+        val favorable = if (long) favorablePrice / pos.entryPrice - 1.0 else 1.0 - favorablePrice / pos.entryPrice
+        pos.maxFavorableExcursion = maxOf(pos.maxFavorableExcursion, favorable.coerceAtLeast(0.0))
     }
 
     /** If stop and take are both touched in one candle, assume the adverse stop executes. */
@@ -126,7 +130,8 @@ object Backtester {
         val funding = if (long) rates else -rates
         return Trade(
             pos.side, pos.entryTime, time, pos.entryPrice, exitPrice, gross, fees,
-            gross - fees - funding, reason, funding, pos.capitalFraction, pos.maxAdverseExcursion
+            gross - fees - funding, reason, funding, pos.capitalFraction, pos.maxAdverseExcursion,
+            pos.maxFavorableExcursion
         )
     }
 }

@@ -13,7 +13,11 @@ data class WfWindow(
     val testStats: Stats,
 )
 
-data class WfResult(val windows: List<WfWindow>, val oosTrades: List<Trade>)
+data class WfResult(
+    val windows: List<WfWindow>,
+    val oosTrades: List<Trade>,
+    val haltedByRisk: Boolean = false,
+)
 
 /** Rolling walk-forward selection. OOS warmup updates indicators but cannot execute pre-test trades. */
 object WalkForward {
@@ -28,6 +32,7 @@ object WalkForward {
         standAsideIfLosing: Boolean = true,
         minTrainTrades: Int = 3,
         maxTrainingDrawdown: Double = 0.15,
+        maxOosDrawdown: Double = 0.15,
     ): WfResult {
         require(barMillis > 0L) { "barMillis должен быть положительным" }
         require(trainMs > 0L) { "trainMs должен быть положительным" }
@@ -36,6 +41,9 @@ object WalkForward {
         require(minTrainTrades > 0) { "minTrainTrades должен быть положительным" }
         require(maxTrainingDrawdown.isFinite() && maxTrainingDrawdown in 0.0..1.0) {
             "maxTrainingDrawdown должен быть в диапазоне [0, 1]"
+        }
+        require(maxOosDrawdown.isFinite() && maxOosDrawdown in 0.0..1.0) {
+            "maxOosDrawdown должен быть в диапазоне [0, 1]"
         }
         require(candidates.isNotEmpty()) { "нет вариантов параметров" }
         if (candles.isEmpty()) return WfResult(emptyList(), emptyList())
@@ -48,6 +56,9 @@ object WalkForward {
         val first = candles.first().openTime
         val last = candles.last().openTime + barMillis
         var trainFrom = first
+        var oosEquity = 1.0
+        var oosPeak = 1.0
+        var haltedByRisk = false
 
         while (trainFrom + trainMs + testMs <= last) {
             val testFrom = trainFrom + trainMs
@@ -72,19 +83,37 @@ object WalkForward {
             }
             val trainStats = bestStats ?: StatsCalc.of(emptyList())
             val testTrades =
-                if (best == null || (standAsideIfLosing && trainStats.netSum <= 0.0)) emptyList()
+                if (best == null || haltedByRisk || (standAsideIfLosing && trainStats.netSum <= 0.0)) emptyList()
                 else {
                     val from = maxOf(0, lowerBound(candles, testFrom) - warmupBars)
                     val slice = candles.subList(from, lowerBound(candles, testTo))
                     Backtester.run(slice, best.create(), costs, tradeFrom = testFrom, barMillis = barMillis)
                 }
 
-            oos.addAll(testTrades)
+            // Enforce a portfolio-level OOS drawdown stop across all rolling test windows.
+            // Keep the trade that breaches the limit, then stand aside for all later windows.
+            val acceptedTrades = ArrayList<Trade>()
+            for (trade in testTrades) {
+                acceptedTrades.add(trade)
+                val fraction = trade.capitalFraction.coerceIn(0.0, 1.0)
+                val adverseLoss = trade.maxAdverseExcursion + trade.fees + trade.funding.coerceAtLeast(0.0)
+                val adverseEquity = oosEquity * (1.0 - fraction * adverseLoss)
+                val adverseDrawdown = 1.0 - adverseEquity / oosPeak
+                oosEquity *= (1.0 + fraction * trade.net).coerceAtLeast(0.0)
+                val realizedDrawdown = 1.0 - oosEquity / oosPeak
+                if (oosEquity > oosPeak) oosPeak = oosEquity
+                if (maxOf(adverseDrawdown, realizedDrawdown) >= maxOosDrawdown) {
+                    haltedByRisk = true
+                    break
+                }
+            }
+
+            oos.addAll(acceptedTrades)
             val traded = best != null && !(standAsideIfLosing && trainStats.netSum <= 0.0)
-            windows.add(WfWindow(trainFrom, testFrom, testTo, if (traded) best?.label else null, trainStats, StatsCalc.of(testTrades)))
+            windows.add(WfWindow(trainFrom, testFrom, testTo, if (traded) best?.label else null, trainStats, StatsCalc.of(acceptedTrades)))
             trainFrom += testMs
         }
-        return WfResult(windows, oos)
+        return WfResult(windows, oos, haltedByRisk)
     }
 
     /** Index of first candle with openTime >= t. */

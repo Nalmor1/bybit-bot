@@ -29,7 +29,7 @@ sealed interface Action {
     /** Вход (или разворот, если открыта позиция в другую сторону). stopPct/takePct — доля от цены входа, например 0.004 = 0,4%. */
     data class Enter(val side: Side, val stopPct: Double? = null, val takePct: Double? = null) : Action {
         init {
-            require(stopPct == null || (stopPct.isFinite() && stopPct > 0.0)) { "stopPct должен быть конечным и положительным" }
+            require(stopPct == null || (stopPct.isFinite() && stopPct > 0.0 && stopPct < 1.0)) { "stopPct должен быть конечным и находиться между 0 и 1" }
             require(takePct == null || (takePct.isFinite() && takePct > 0.0)) { "takePct должен быть конечным и положительным" }
         }
     }

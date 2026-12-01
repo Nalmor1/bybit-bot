@@ -209,7 +209,7 @@ private fun backtest(o: Map<String, String>) {
     println("управление риском: 0,5% капитала на сделку, стоп по умолчанию 2%, без плеча, максимум 100% капитала в позиции")
     println(if (costs.funding != null) "funding: учтён в P&L" else "funding: не учтён (включить: --funding on)")
     printStats(StatsCalc.of(trades))
-    println("(суммы — в % от размера позиции, без плеча)")
+    println("(результаты по сделкам взвешены по фактической доле капитала в позиции; плечо не используется)")
 }
 
 private const val WARMUP_BARS = 300
@@ -287,6 +287,7 @@ private fun walkforward(o: Map<String, String>) {
 
     println("$symbol ${interval.code}m, walk-forward: обучение $trainDays дн., тест $testDays дн., минимум сделок на обучении $minTrainTrades")
     println("комиссия ${costs.takerFee * 100}% за сторону, проскальзывание ${costs.slippage * 100}% за сторону")
+    println("управление риском: 0,5% капитала на сделку, стоп по умолчанию 2%, без плеча, максимум 100% капитала в позиции")
     println(if (costs.funding != null) {
         "funding: учтён в P&L всех стратегий (--funding on)"
     } else {

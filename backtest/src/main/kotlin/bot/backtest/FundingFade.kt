@@ -14,6 +14,12 @@ class FundingFade(
     private val stopPct: Double? = null,
     private val takePct: Double? = null,
 ) : Strategy {
+    init {
+        require(barMillis > 0L) { "barMillis должен быть положительным" }
+        require(threshold.isFinite() && threshold > 0.0) { "threshold должен быть конечным и положительным" }
+        validateProtectivePercents(stopPct, takePct)
+    }
+
     override val name: String = "Funding-откат(порог ${"%.3f".format(java.util.Locale.US, threshold * 100)}%)"
 
     override fun onCandle(history: List<Candle>, position: Position?): Action {

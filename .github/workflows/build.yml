@@ -1,28 +1,59 @@
 name: build
 on:
   push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+# Keep only the newest run for each branch/PR to avoid redundant concurrent builds.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  run:
+  test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: 8.10.2
+      - name: Проверка, тесты и сборка JAR
+        run: gradle test :cli:shadowJar --no-daemon --warning-mode all
+      - name: Выгрузка CLI для скачивания данных с телефона
+        uses: actions/upload-artifact@v4
+        with:
+          name: bybit-bot-cli
+          path: cli/build/libs/bot-cli.jar
+          if-no-files-found: error
+          retention-days: 7
 
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: 8.10.2
       - name: Сборка bot-cli.jar
         run: gradle :cli:shadowJar --no-daemon
-
       - name: Публикация jar в Releases
         shell: bash
         env:
@@ -31,3 +62,105 @@ jobs:
           cp cli/build/libs/bot-cli.jar bot-cli.jar
           gh release view data-latest >/dev/null 2>&1 || gh release create data-latest --title "Сборка" --notes "bot-cli.jar, обновляется автоматически"
           gh release upload data-latest bot-cli.jar --clobber
+
+  # Research only consumes externally supplied datasets. No runner-side market-data downloads.
+  research:
+    if: github.event_name == 'pull_request'
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: 8.10.2
+      - name: Сборка исследовательского CLI
+        run: gradle :cli:shadowJar --no-daemon
+      - name: Проверка наличия готовых файлов данных
+        id: supplied_data
+        shell: bash
+        run: |
+          set -euo pipefail
+          required=(
+            market-data/BTCUSDT_240.csv
+            market-data/ETHUSDT_240.csv
+            market-data/BTCUSDT_funding.csv
+            market-data/ETHUSDT_funding.csv
+            market-data/BTCUSDT_oi4h.csv
+            market-data/ETHUSDT_oi4h.csv
+          )
+          missing=0
+          for file in "${required[@]}"; do
+            if [[ ! -s "$file" ]]; then
+              echo "Не найден готовый файл: $file"
+              missing=1
+            else
+              echo "Файл получен извне: $file ($(wc -l < "$file") строк включая заголовок)"
+            fi
+          done
+          if [[ "$missing" -eq 1 ]]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Исследование пропущено: положите все 6 проверенных файлов в market-data. GitHub Actions ничего не скачивает."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Проверка количества, дат и покрытия данных
+        if: steps.supplied_data.outputs.ready == 'true'
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import csv, datetime, math, sys
+          UTC = datetime.timezone.utc
+          now = datetime.datetime.now(UTC).timestamp() * 1000
+          errors = []
+          for symbol, minimum_days in (("BTCUSDT", 2100), ("ETHUSDT", 1460)):
+              path = f"market-data/{symbol}_240.csv"
+              with open(path, newline="", encoding="utf-8") as f: rows = list(csv.DictReader(f))
+              if not rows: errors.append(f"{path}: пустой файл"); continue
+              times = [int(r["openTime"]) for r in rows]
+              if times != sorted(set(times)): errors.append(f"{path}: timestamps не уникальны/не отсортированы")
+              first, last = times[0], times[-1]
+              span, age = (last-first)/86_400_000, (now-last)/86_400_000
+              print(f"{path}: candles={len(rows)}, first={datetime.datetime.fromtimestamp(first/1000,UTC).isoformat()}, last={datetime.datetime.fromtimestamp(last/1000,UTC).isoformat()}, span={span:.1f}d, age={age:.2f}d")
+              if span < minimum_days*0.99: errors.append(f"{path}: недостаточный охват {span:.1f}d")
+              if age > 7: errors.append(f"{path}: устаревшие свечи ({age:.1f}d)")
+          for symbol in ("BTCUSDT", "ETHUSDT"):
+              for kind in ("funding", "oi4h"):
+                  path = f"market-data/{symbol}_{kind}.csv"
+                  with open(path, newline="", encoding="utf-8") as f: rows = list(csv.DictReader(f))
+                  if not rows: errors.append(f"{path}: пустой файл"); continue
+                  try:
+                      times = [int(r["time"]) for r in rows]
+                      values = [float(r["value"]) for r in rows]
+                  except Exception as e:
+                      errors.append(f"{path}: схема должна быть time,value ({e})"); continue
+                  if times != sorted(set(times)): errors.append(f"{path}: timestamps не уникальны/не отсортированы")
+                  if not all(math.isfinite(v) for v in values): errors.append(f"{path}: NaN/Inf")
+                  first, last = times[0], times[-1]
+                  span, age = (last-first)/86_400_000, (now-last)/86_400_000
+                  print(f"{path}: points={len(rows)}, first={datetime.datetime.fromtimestamp(first/1000,UTC).isoformat()}, last={datetime.datetime.fromtimestamp(last/1000,UTC).isoformat()}, span={span:.1f}d, age={age:.2f}d")
+                  if span < 1400: errors.append(f"{path}: охват меньше 1400 дней ({span:.1f}d)")
+                  if age > 7: errors.append(f"{path}: ряд устарел ({age:.1f}d)")
+          if errors:
+              print("Данные не прошли проверку:", *errors, sep="\n- ", file=sys.stderr)
+              sys.exit(1)
+          PY
+      - name: Проверка свечей средствами бота
+        if: steps.supplied_data.outputs.ready == 'true'
+        run: java -jar cli/build/libs/bot-cli.jar check --symbols BTCUSDT,ETHUSDT --intervals 240 --days 2000 --out market-data
+      - name: Walk-forward BTCUSDT с funding и OI
+        if: steps.supplied_data.outputs.ready == 'true'
+        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy all --symbol BTCUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --funding on --out market-data
+      - name: Walk-forward ETHUSDT с funding и OI
+        if: steps.supplied_data.outputs.ready == 'true'
+        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy all --symbol ETHUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --funding on --out market-data
+      - name: Fixed EMA 12/25 BTC four-year baseline
+        if: steps.supplied_data.outputs.ready == 'true'
+        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy ema12_25 --symbol BTCUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --funding on --out market-data
+      - name: Fixed EMA 12/25 ETH four-year baseline
+        if: steps.supplied_data.outputs.ready == 'true'
+        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy ema12_25 --symbol ETHUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --funding on --out market-data

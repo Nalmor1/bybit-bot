@@ -4,8 +4,8 @@ import bot.model.Candle
 
 /**
  * Против толпы по funding. Funding выше +threshold (лонги переплачивают) -> шорт; ниже -threshold -> лонг.
- * Выход, когда |funding| падает ниже половины порога. Стратегия видит funding, известный на момент закрытия свечи.
- * Сам funding в P&L бэктеста не учитывается: для входа против перекоса это консервативно (по такой позиции funding получают).
+ * Выход, когда |funding| падает ниже половины порога. Стратегия видит funding, известный до момента закрытия свечи.
+ * Стратегия только создаёт сигналы; фактический funding P&L учитывает Backtester, если CostModel.funding задан.
  */
 class FundingFade(
     private val derivs: DerivData,
@@ -14,11 +14,18 @@ class FundingFade(
     private val stopPct: Double? = null,
     private val takePct: Double? = null,
 ) : Strategy {
+    init {
+        require(barMillis > 0L) { "barMillis должен быть положительным" }
+        require(threshold.isFinite() && threshold > 0.0) { "threshold должен быть конечным и положительным" }
+        validateProtectivePercents(stopPct, takePct)
+    }
+
     override val name: String = "Funding-откат(порог ${"%.3f".format(java.util.Locale.US, threshold * 100)}%)"
 
     override fun onCandle(history: List<Candle>, position: Position?): Action {
         val closeTime = history.last().openTime + barMillis
-        val f = derivs.fundingAt(closeTime) ?: return Action.Hold
+        // A funding point stamped exactly at candle close may settle after the strategy's decision point.
+        val f = derivs.fundingAt(closeTime - 1L) ?: return Action.Hold
         if (position != null && kotlin.math.abs(f) < threshold / 2) return Action.Exit
         return when {
             f >= threshold -> Action.Enter(Side.SHORT, stopPct, takePct)

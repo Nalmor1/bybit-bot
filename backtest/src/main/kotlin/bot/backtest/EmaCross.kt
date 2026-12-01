@@ -9,7 +9,10 @@ class EmaCross(
     private val stopPct: Double? = null,
     private val takePct: Double? = null,
 ) : Strategy {
-    init { require(fast in 1 until slow) { "fast должен быть меньше slow" } }
+    init {
+        require(fast in 1 until slow) { "fast должен быть меньше slow" }
+        validateProtectivePercents(stopPct, takePct)
+    }
 
     override val name: String =
         "EMA($fast/$slow)" + (stopPct?.let { " стоп ${"%.2f".format(java.util.Locale.US, it * 100)}%" } ?: "") +

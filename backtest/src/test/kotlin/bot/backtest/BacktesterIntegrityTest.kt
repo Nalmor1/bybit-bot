@@ -121,6 +121,18 @@ class BacktesterIntegrityTest {
     }
 
     @Test
+    fun strategiesRejectInvalidParametersAtConstruction() {
+        val empty = DerivData(emptyList(), emptyList())
+        assertFailsWith<IllegalArgumentException> { Breakout(n = 20, stopPct = 1.0) }
+        assertFailsWith<IllegalArgumentException> { EmaCross(fast = 5, slow = 20, takePct = Double.POSITIVE_INFINITY) }
+        assertFailsWith<IllegalArgumentException> { BollingerRevert(n = 20, k = Double.POSITIVE_INFINITY) }
+        assertFailsWith<IllegalArgumentException> { FundingFade(empty, barMillis = 0, threshold = 0.0003) }
+        assertFailsWith<IllegalArgumentException> { FundingFade(empty, barMillis = 60_000, threshold = Double.NaN) }
+        assertFailsWith<IllegalArgumentException> { OiMomentum(empty, barMillis = 60_000, n = 0, oiPct = 0.01) }
+        assertFailsWith<IllegalArgumentException> { OiMomentum(empty, barMillis = 60_000, n = 1, oiPct = Double.NaN) }
+    }
+
+    @Test
     fun rejectsInvalidCostsAndProtectiveOrderParameters() {
         assertFailsWith<IllegalArgumentException> { CostModel(takerFee = -0.001) }
         assertFailsWith<IllegalArgumentException> { CostModel(slippage = Double.NaN) }

@@ -333,7 +333,7 @@ private fun walkforward(o: Map<String, String>) {
         } else {
             println("Вариантов: ${candidates.size}")
             for (w in res.windows) {
-                val what = w.bestLabel ?: "нет варианта с минимум $minTrainTrades сделками и положительным обучающим результатом, стоим в стороне"
+                val what = w.bestLabel ?: "нет варианта с минимум $minTrainTrades сделками и положительным обучающим P&L, стоим в стороне"
                 println("${fmt(w.testFrom).take(10)} .. ${fmt(w.testTo).take(10)}: $what | обучение ${pct(w.trainStats.netSum)} | тест ${pct(w.testStats.netSum)} (${w.testStats.trades} сд.)")
             }
             println("ИТОГО вне выборки (тестовые окна):")

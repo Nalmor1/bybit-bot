@@ -283,3 +283,36 @@ These ideas are highly relevant to our project, but must be implemented as candi
 ### Important interpretation boundary
 
 The 1-loss/day rule, three-month incubator, asset limits, dynamic spread checks and example drawdown figures above are Kieran Duff's descriptions of his own portfolio. They are **not** asserted to be TraderXO's exact rules, and his reported performance figures are not evidence about our bot. We should test the general design principles, not copy personal parameters.
+
+
+## Refined checklist from the full TraderXO transcript
+
+The transcript's 15-principle segment is more specific than a generic "backtest a strategy" instruction. The sequence below follows the speaker's own order where recoverable from the transcript:
+
+1. Define the core hypothesis: why should the market behave in a particular way under particular conditions?
+2. Identify the market condition / environment in which the hypothesis is expected to work.
+3. Define the context and recurring inefficiency; distinguish a reasoned setup from a guess based only on a chart label or zone.
+4. Define the execution trigger: what observable change in price/flow/positioning justifies acting now?
+5. Define the execution method and review its variants; execution is part of the strategy, not an afterthought.
+6. Define risk and stop placement quantitatively. TraderXO specifically criticizes arbitrary swing-high/low stops and gives an ATR-based example as a repeatable, testable alternative.
+7. Backtest with discipline; he explicitly warns not to curve-fit or override signals after seeing the results, and mentions Monte Carlo simulation of trade sequences.
+8. Measure performance, especially expectancy and what the sample actually does before a chosen target. Do not assume a nominal 3R target is optimal if the observed path often reverses earlier.
+9. Forward-test in real time / simulated conditions after historical testing.
+10. Establish a minimum sample size. He gives 20-30 occurrences as an initial minimum, including execution examples, not as proof of statistical significance.
+11. Evaluate strategy fit: instrument, session/time window, timeframe and practical operating constraints.
+12. Grade setup quality (high / medium / low) and define how risk changes with the grade; for automation this must be an objective, predeclared rule, not a subjective hindsight label.
+13. Understand reward structure: frequent small wins, occasional large winners, or asymmetric payoff; evaluate the actual distribution.
+14. Stress-test across volatility shifts and market environments. He gives the example of a mean-reversion idea becoming inappropriate when the market changes into a trend regime.
+15. Build and maintain a living playbook that links strategy rules, examples, trade IDs, screenshots/records and review notes.
+
+### Specific additions to our test/report design
+
+- For each entry candidate, separately test context, setup, trigger, execution and exit. A signal can be good while its execution model is poor.
+- For range-edge / mean-reversion strategies, test partial profit-taking at empirically supported intermediate levels (e.g. first vs second VWAP deviation) rather than imposing a fixed distant target. These are candidate tests, not prescribed parameters.
+- Add an execution-quality field to every trade: planned trigger, actual fill, slippage, spread if known, and whether the entry was early/late relative to the rule.
+- Keep a minimum sample threshold as a warning gate, not a pass/fail proof. Report confidence intervals and bootstrap distributions; 20-30 occurrences are exploratory only.
+- Make regime-specific performance mandatory. A strategy that performs in a range but loses in a trend must either be gated, redesigned, or explicitly accepted as a portfolio diversifier with a capped risk budget.
+- Use setup grades only when computed from observable features with no future data. Test whether graded sizing improves risk-adjusted results versus constant risk.
+- Keep the 15 principles as a research checklist; do not pretend that all fifteen are already implemented in the current bot.
+
+Source: full TraderXO transcript, especially execution / risk / ATR around 00:40-00:48, risk and drawdown around 01:12-01:15, dynamic sizing around 01:16-01:19, and strategy creation principles around 01:21-01:34: https://zencastr.com/z/NsBYVQlb

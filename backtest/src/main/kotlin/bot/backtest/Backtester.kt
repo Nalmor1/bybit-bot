@@ -14,7 +14,10 @@ object Backtester {
         tradeFrom: Long? = null,
         barMillis: Long = 0L,
     ): List<Trade> {
-        require(barMillis >= 0L) { "barMillis не может быть отрицательным" }
+        require(barMillis > 0L) { "barMillis должен быть положительным: он нужен для точного времени закрытия и funding" }
+        require(candles.zipWithNext().all { (a, b) -> b.openTime > a.openTime }) {
+            "свечи должны быть строго отсортированы по openTime без дубликатов"
+        }
         val trades = ArrayList<Trade>()
         var pos: Position? = null
         var pending: Action = Action.Hold

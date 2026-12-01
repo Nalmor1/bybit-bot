@@ -389,3 +389,16 @@ A new deterministic test is being added for an OOS long position that gaps from 
 4. Add funding history and model funding cashflows for all strategies, not only FundingFade.
 5. Re-run all scenarios on aligned date ranges, with cost/funding stress and enough observations; add trade concentration and per-window distribution reports.
 6. Only after these steps, decide whether to test regime filters, ATR stops or portfolio-level exposure controls.
+
+
+### Candidate replacement data source discovered (not yet integrated)
+
+A potentially better public source is Hugging Face dataset `rogerdehe/klines-bybit`:
+- Dataset card: https://huggingface.co/datasets/rogerdehe/klines-bybit
+- 4h directory: https://huggingface.co/datasets/rogerdehe/klines-bybit/tree/main/futures/4h
+- Dataset card states it contains Bybit USDT perpetual OHLCV in Parquet, with UTC timestamps and OHLCV columns; the repository was actively updated in late November 2026.
+- It also advertises mark-price and funding-rate series for many instruments, potentially addressing the missing funding context.
+- It is explicitly marked "under construction"; the 4h directory shown publicly contains 200 series, and coverage varies by pair. BTC and ETH file availability, exact date coverage, gaps, and funding-series coverage must be verified before switching the CI source.
+- License is stated as MIT, but dataset contents remain third-party data and should be validated against Bybit's official public data.
+
+This is a candidate for investigation, not an approved source or a source already used by the bot. Do not remove the existing mirror or weaken the freshness gate until BTC/ETH files are downloaded and independently checked.

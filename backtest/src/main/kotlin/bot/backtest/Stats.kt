@@ -39,7 +39,9 @@ object StatsCalc {
             // Reinvest the full current equity into each sequential trade. A loss of >=100%
             // wipes the simulated account; negative equity is not allowed to compound.
             val fraction = t.capitalFraction.coerceIn(0.0, 1.0)
-            // Mark the account at the worst adverse price reached during this trade.
+            // Conservatively assume the best favorable excursion happened before the worst adverse one.
+            val favorableEquity = equity * (1.0 + fraction * t.maxFavorableExcursion)
+            if (favorableEquity > equityPeak) equityPeak = favorableEquity
             val adverseLoss = t.maxAdverseExcursion + t.fees + t.funding.coerceAtLeast(0.0)
             val adverseEquity = equity * (1.0 - fraction * adverseLoss)
             if (equityPeak > 0.0) {

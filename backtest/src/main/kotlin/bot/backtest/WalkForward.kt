@@ -27,12 +27,16 @@ object WalkForward {
         costs: CostModel,
         standAsideIfLosing: Boolean = true,
         minTrainTrades: Int = 3,
+        maxTrainingDrawdown: Double = 0.15,
     ): WfResult {
         require(barMillis > 0L) { "barMillis должен быть положительным" }
         require(trainMs > 0L) { "trainMs должен быть положительным" }
         require(testMs > 0L) { "testMs должен быть положительным" }
         require(warmupBars >= 0) { "warmupBars не может быть отрицательным" }
         require(minTrainTrades > 0) { "minTrainTrades должен быть положительным" }
+        require(maxTrainingDrawdown.isFinite() && maxTrainingDrawdown in 0.0..1.0) {
+            "maxTrainingDrawdown должен быть в диапазоне [0, 1]"
+        }
         require(candidates.isNotEmpty()) { "нет вариантов параметров" }
         if (candles.isEmpty()) return WfResult(emptyList(), emptyList())
         require(candles.zipWithNext().all { (a, b) -> b.openTime > a.openTime }) {
@@ -58,7 +62,10 @@ object WalkForward {
             for (cand in candidates) {
                 val st = StatsCalc.of(Backtester.run(trainSlice, cand.create(), costs, tradeFrom = trainFrom + barMillis, barMillis = barMillis))
                 // A tiny training sample is too easy to select by chance; require a minimum trade count.
-                if (st.trades >= minTrainTrades && (bestStats == null || st.netSum > bestStats.netSum)) {
+                if (st.trades >= minTrainTrades &&
+                    st.compoundedDrawdown <= maxTrainingDrawdown &&
+                    (bestStats == null || st.netSum > bestStats.netSum)
+                ) {
                     best = cand
                     bestStats = st
                 }

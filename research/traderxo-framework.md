@@ -402,3 +402,47 @@ A potentially better public source is Hugging Face dataset `rogerdehe/klines-byb
 - License is stated as MIT, but dataset contents remain third-party data and should be validated against Bybit's official public data.
 
 This is a candidate for investigation, not an approved source or a source already used by the bot. Do not remove the existing mirror or weaken the freshness gate until BTC/ETH files are downloaded and independently checked.
+
+
+## Derivatives data access investigation — 1 Dec 2026
+
+### Bybit API 403 diagnosis
+
+The latest derivatives CI job (run 46701757547, research job 142836910504) completed the build and candle refresh successfully, then failed immediately at the derivatives download with `HTTP 403`. The workflow was configured with `BYBIT_BASE_URL=https://api.bybit.eu`.
+
+The official Bybit V5 integration guide now explicitly says:
+- EEA users should use `https://api.bybit.eu`.
+- The EU API currently supports only the "Connect to Third-Party Applications" feature for API broker users.
+- The global guide also warns that requests from US and Mainland China IP addresses are restricted and return HTTP 403.
+
+Sources:
+- https://bybit-exchange.github.io/docs/v5/guide
+- https://bybit-exchange.github.io/docs/v5/market/history-fund-rate
+- https://bybit-exchange.github.io/docs/v5/market/open-interest
+
+Interpretation: the 403 is consistent with a regional/API-access restriction, not a Kotlin parsing or pagination failure. We have not proved the exact network-side cause (runner egress region, EU API entitlement, or CloudFront policy), so do not claim a definitive root cause. Do not solve this by blindly switching an EEA user to the global host; that may violate the account's regional endpoint requirements.
+
+The official endpoint documentation confirms:
+- Funding history is queried from `/v5/market/funding/history`, with up to 200 rows per request. Passing only `startTime` is invalid; the current client correctly passes both `startTime` and `endTime`.
+- Open interest is queried from `/v5/market/open-interest`, with interval values including `1h` and `4h`, up to 200 rows per request, and supports cursor pagination. The current client paginates by moving `endTime` backwards; this should be tested against real responses before treating full coverage as guaranteed.
+
+### Alternative research archives located (not yet approved)
+
+1. **Bybit funding archive:** the third-party Hugging Face dataset `rogerdehe/klines-bybit` documents separate 8h funding-rate Parquet files, e.g. `futures/8h/BTC_USDT_USDT-funding_rate.parquet`. It is MIT-licensed according to its dataset card, but marked under construction and carries no warranty of completeness/accuracy. Exact BTC/ETH files, schema, timestamp convention and full date coverage still need direct verification.
+   - https://huggingface.co/datasets/rogerdehe/klines-bybit
+   - https://huggingface.co/datasets/rogerdehe/klines-bybit/blob/main/README.md
+
+2. **Bybit OI archive:** the public GitHub project `PietroC21/Crypto-PerpetualFutures` contains BTC and ETH Bybit OI Parquet files and documents that its author collected hourly OI from the Bybit public endpoint. The checked-in files are named `data/BTC/open_interest/BTCUSDT.parquet` and `data/ETH/open_interest/ETHUSDT.parquet`; related Bybit price files are also present. The README says the Bybit OI history starts around Dec 2020, but the committed files shown in the tree are dated through 2026-03-07. This is a third-party snapshot, not an official Bybit archive, and it is stale for current-data use.
+   - https://github.com/PietroC21/Crypto-PerpetualFutures
+   - https://github.com/PietroC21/Crypto-PerpetualFutures/blob/main/data-fetching.md
+   - https://github.com/PietroC21/Crypto-PerpetualFutures/blob/main/src/fetch_bybit_oi.py
+
+3. **CryptoHFTData Bybit OI:** advertises hourly Bybit OI files from 2025-06-28 onward, with a free API key for bulk access and a rate-limited no-key sample. It cannot replace the multi-year history needed for the current walk-forward test, and it introduces an external-provider dependency.
+   - https://www.cryptohftdata.com/datasets/bybit-open-interest-data
+
+### Decision
+
+- Keep the working, validated 4h OHLCV source and its freshness/coverage gates.
+- Do not silently substitute Binance funding or another exchange's OI into a Bybit strategy backtest.
+- Do not report the failed derivative job as a failed price-data/test build: unit tests and candle-data steps passed; only the derivative download failed and dependent research steps were skipped.
+- Next: directly verify the Hugging Face Bybit funding Parquet schemas and coverage; independently validate the third-party Bybit OI files (timestamps, gaps, units, source provenance and end date). Only then add them as explicitly labelled research archives. For current OI, use a permitted regional data source or prospective collection; never fabricate or forward-fill across long gaps.

@@ -4,4 +4,8 @@ kotlin { jvmToolchain(17) }
 dependencies {
     api(project(":core-model"))
     api(project(":data"))
+    testImplementation(kotlin("test"))
+    testImplementation("org.junit.jupiter:junit-jupiter:5.11.3")
 }
+
+tasks.test { useJUnitPlatform() }

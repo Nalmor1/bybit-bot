@@ -1,6 +1,6 @@
 package bot.backtest
 
-/** Все суммы — доля от размера позиции (без плеча), простое суммирование без реинвестирования. */
+/** All sums are simple additive returns on unit notional; no compounding or account-equity model. */
 data class Stats(
     val trades: Int,
     val winRate: Double,
@@ -9,6 +9,7 @@ data class Stats(
     val netSum: Double,
     val avgNet: Double,
     val profitFactor: Double,
+    /** Peak-to-trough drawdown of cumulative additive trade PnL, not account equity drawdown. */
     val maxDrawdown: Double,
     val fundingSum: Double = 0.0,
 )

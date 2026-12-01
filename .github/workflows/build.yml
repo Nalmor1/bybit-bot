@@ -117,8 +117,45 @@ jobs:
               raise SystemExit(f"Archive unexpectedly short: {count} rows")
           print(f"Imported {count} Bybit BTCUSDT 4h candles; last open time ms={previous}")
           PY
+      - name: Загрузка архива Bybit ETHUSDT 4h
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --retry-delay 2 \
+            https://raw.githubusercontent.com/mestoness/btc-eth-candles-history/master/ETHUSDT_240.csv \
+            -o /tmp/ETHUSDT_240_source.csv
+          python3 - <<'PY'
+          import csv, math
+          source = "/tmp/ETHUSDT_240_source.csv"
+          target = "market-data/ETHUSDT_240.csv"
+          count = 0
+          previous = None
+          with open(source, newline="", encoding="utf-8") as src, open(target, "w", newline="", encoding="utf-8") as dst:
+              reader = csv.DictReader(src)
+              required = {"timestamp", "open", "high", "low", "close", "volume", "turnover"}
+              if not required.issubset(reader.fieldnames or []):
+                  raise SystemExit(f"Unexpected source columns: {reader.fieldnames}")
+              writer = csv.writer(dst)
+              writer.writerow(["openTime", "open", "high", "low", "close", "volume", "turnover"])
+              for row in reader:
+                  ts = int(row["timestamp"])
+                  values = [float(row[k]) for k in ("open", "high", "low", "close", "volume", "turnover")]
+                  if previous is not None and ts <= previous:
+                      raise SystemExit(f"Duplicate/out-of-order timestamp: {ts}")
+                  if not all(math.isfinite(x) for x in values):
+                      raise SystemExit(f"Non-finite candle at {ts}")
+                  o, h, l, close, volume, turnover = values
+                  if min(o, h, l, close) <= 0 or h < max(o, close, l) or l > min(o, close, h) or volume < 0 or turnover < 0:
+                      raise SystemExit(f"Invalid OHLCV at {ts}")
+                  writer.writerow([ts, *values])
+                  previous = ts
+                  count += 1
+          if count < 1000:
+              raise SystemExit(f"Archive unexpectedly short: {count} rows")
+          print(f"Imported {count} Bybit ETHUSDT 4h candles; last open time ms={previous}")
+          PY
       - name: Проверка полноты свечей
-        run: java -jar cli/build/libs/bot-cli.jar check --symbols BTCUSDT --intervals 240 --days 2000 --out market-data
+        run: java -jar cli/build/libs/bot-cli.jar check --symbols BTCUSDT,ETHUSDT --intervals 240 --days 2000 --out market-data
       - name: Walk-forward на исторических данных Bybit
         run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy all --symbol BTCUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --out market-data
       # Cost sensitivity: test whether the selected price-based strategies survive
@@ -127,3 +164,11 @@ jobs:
         run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy all --symbol BTCUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --fee 0.001 --slip 0.0002 --out market-data
       - name: Walk-forward при стрессовых издержках
         run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy all --symbol BTCUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --fee 0.001 --slip 0.0005 --out market-data
+      # Longer history checks whether the result depends on the most recent four-year regime.
+      - name: Walk-forward BTCUSDT на всём архиве
+        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy all --symbol BTCUSDT --interval 240 --train-days 120 --test-days 60 --days 2100 --out market-data
+      # ETH is an independent market sample to check whether the edge generalizes beyond BTC.
+      - name: Walk-forward ETHUSDT на четырёхлетнем окне
+        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy all --symbol ETHUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --out market-data
+      - name: Walk-forward ETHUSDT при повышенных издержках
+        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy all --symbol ETHUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --fee 0.001 --slip 0.0002 --out market-data

@@ -41,6 +41,8 @@ data class CostModel(
     val takerFee: Double = 0.00055,
     val slippage: Double = 0.0001,
     val takeProfitFee: Double = takerFee,
+    /** Если задан, в сделку включается funding за время удержания (null: funding не учитывается). */
+    val funding: DerivData? = null,
 )
 
 enum class ExitReason { STOP, TAKE, SIGNAL, END }
@@ -55,4 +57,6 @@ data class Trade(
     val fees: Double,
     val net: Double,
     val reason: ExitReason,
+    /** Funding, уплаченный за удержание (плюс = заплатили, минус = получили). Уже вычтен из net. */
+    val funding: Double = 0.0,
 )

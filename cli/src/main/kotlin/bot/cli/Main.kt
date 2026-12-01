@@ -54,9 +54,9 @@ private fun usage() {
           download-deriv [--symbols BTCUSDT,ETHUSDT] [--days 1460] [--out market-data]   (funding и open interest 4h)
           backtest [--strategy ema|breakout|boll] [--symbol BTCUSDT] [--interval 5]
                    ema: [--fast 9] [--slow 21]; breakout: [--n 20]; boll: [--n 20] [--k 2.0]
-                   [--stop 0.004] [--take 0.006] [--fee 0.00055] [--slip 0.0001] [--days N] [--out market-data]
+                   [--stop 0.004] [--take 0.006] [--fee 0.00055] [--slip 0.0001] [--funding on|off] [--days N] [--out market-data]
           walkforward [--strategy ema|breakout|boll|funding|oi|all] [--symbol BTCUSDT] [--interval 5] [--train-days 60] [--test-days 30]
-                   [--fee 0.00055] [--slip 0.0001] [--days N] [--out market-data]
+                   [--fee 0.00055] [--slip 0.0001] [--funding on|off] [--days N] [--out market-data]
         Адрес API можно сменить переменной окружения BYBIT_BASE_URL.
         """.trimIndent()
     )
@@ -149,8 +149,16 @@ private fun loadCandles(o: Map<String, String>, symbol: String, interval: Interv
     return all.filter { it.openTime >= from }
 }
 
-private fun costsFrom(o: Map<String, String>) =
-    CostModel(takerFee = o["fee"]?.toDouble() ?: 0.00055, slippage = o["slip"]?.toDouble() ?: 0.0001)
+private fun costsFrom(o: Map<String, String>, symbol: String? = null): CostModel {
+    val fundingOn = (o["funding"] ?: "off").lowercase() in setOf("on", "yes", "1", "true")
+    val funding = if (fundingOn) {
+        requireNotNull(symbol) { "для --funding on нужен символ" }
+        val series = CsvSeriesStore(File(o["out"] ?: "market-data")).load("${symbol}_funding")
+        require(series.isNotEmpty()) { "нет данных funding для $symbol, сначала download-deriv" }
+        DerivData(series, emptyList())
+    } else null
+    return CostModel(takerFee = o["fee"]?.toDouble() ?: 0.00055, slippage = o["slip"]?.toDouble() ?: 0.0001, funding = funding)
+}
 
 private fun pct(x: Double) = String.format(Locale.US, "%+.2f%%", x * 100)
 
@@ -158,6 +166,7 @@ private fun printStats(st: Stats, prefix: String = "  ") {
     val pf = if (st.profitFactor.isInfinite()) "inf" else String.format(Locale.US, "%.2f", st.profitFactor)
     println("${prefix}сделок: ${st.trades}, доля прибыльных: ${String.format(Locale.US, "%.1f", st.winRate * 100)}%")
     println("${prefix}до комиссий: ${pct(st.grossSum)}, комиссии: -${String.format(Locale.US, "%.2f", st.feeSum * 100)}%, итог после комиссий: ${pct(st.netSum)}")
+    if (st.fundingSum != 0.0) println("${prefix}funding за удержание: ${pct(-st.fundingSum)} (уже учтён в итоге)")
     println("${prefix}средняя сделка после комиссий: ${String.format(Locale.US, "%+.4f", st.avgNet * 100)}%, profit factor: $pf, макс. просадка: ${String.format(Locale.US, "%.2f", st.maxDrawdown * 100)}%")
 }
 
@@ -174,10 +183,11 @@ private fun backtest(o: Map<String, String>) {
         "boll" -> BollingerRevert(o["n"]?.toInt() ?: 20, o["k"]?.toDouble() ?: 2.0, stop)
         else -> error("Неизвестная стратегия: $name (доступны: ema, breakout, boll)")
     }
-    val costs = costsFrom(o)
+    val costs = costsFrom(o, symbol)
     val trades = Backtester.run(candles, strategy, costs)
     println("$symbol ${interval.code}m, ${strategy.name}, период ${fmt(candles.first().openTime)} .. ${fmt(candles.last().openTime)}")
     println("комиссия ${costs.takerFee * 100}% за сторону, проскальзывание ${costs.slippage * 100}% за сторону")
+    println(if (costs.funding != null) "funding: учтён в P&L" else "funding: не учтён (включить: --funding on)")
     printStats(StatsCalc.of(trades))
     println("(суммы — в % от размера позиции, без плеча)")
 }
@@ -222,12 +232,13 @@ private fun walkforward(o: Map<String, String>) {
     require(candles.isNotEmpty()) { "нет данных $symbol ${interval.code}m, сначала download" }
     val trainDays = o["train-days"]?.toLong() ?: 60
     val testDays = o["test-days"]?.toLong() ?: 30
-    val costs = costsFrom(o)
+    val costs = costsFrom(o, symbol)
     val which = o["strategy"] ?: "ema"
     val names = if (which == "all") Grids.names else listOf(which)
 
     println("$symbol ${interval.code}m, walk-forward: обучение $trainDays дн., тест $testDays дн.")
     println("комиссия ${costs.takerFee * 100}% за сторону, проскальзывание ${costs.slippage * 100}% за сторону")
+    println(if (costs.funding != null) "funding: учтён в P&L" else "funding: не учтён (включить: --funding on)")
 
     var firstTest: Long? = null
     for (name in names) {
@@ -246,7 +257,7 @@ private fun walkforward(o: Map<String, String>) {
         if (which == "all") {
             val pf = if (st.profitFactor.isInfinite()) "inf" else String.format(Locale.US, "%.2f", st.profitFactor)
             println("$name (${candidates.size} вариантов): торговали в $traded из ${res.windows.size} окон, сделок ${st.trades}, " +
-                "до комиссий ${pct(st.grossSum)}, комиссии -${String.format(Locale.US, "%.2f", st.feeSum * 100)}%, итог ${pct(st.netSum)}, PF $pf")
+                "до комиссий ${pct(st.grossSum)}, комиссии -${String.format(Locale.US, "%.2f", st.feeSum * 100)}%, funding ${pct(-st.fundingSum)}, итог ${pct(st.netSum)}, PF $pf")
         } else {
             println("Вариантов: ${candidates.size}")
             for (w in res.windows) {

@@ -20,3 +20,11 @@ bot-cli.jar, data.zip, download.txt, incremental.txt, check.txt.
     java -jar bot-cli.jar walkforward --strategy funding --interval 240 --train-days 120 --test-days 60
     java -jar bot-cli.jar walkforward --strategy oi --interval 240 --train-days 120 --test-days 60
 Стратегии funding и oi считаются только на 4h. Сетки параметров зафиксированы в Grids.kt, подгонять их после просмотра результатов нельзя.
+
+## Funding в P&L
+
+По умолчанию funding в сделках не учитывается (`--funding off`). Флаг `--funding on` вычитает funding за время удержания (нужны данные после `download-deriv`):
+
+    java -jar bot-cli.jar walkforward --strategy breakout --symbol BTCUSDT --interval 240 --funding on --out long
+
+Положительная ставка: лонги платят, шорты получают. Размер позиции для funding равен размеру входа.

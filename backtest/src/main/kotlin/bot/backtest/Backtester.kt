@@ -86,6 +86,13 @@ object Backtester {
         val ratio = exitPrice / pos.entryPrice
         val gross = if (long) ratio - 1 else 1 - ratio
         val fees = costs.takerFee + exitFeeRate * ratio
-        return Trade(pos.side, pos.entryTime, time, pos.entryPrice, exitPrice, gross, fees, gross - fees, reason)
+        // Funding начисляется в моменты 00/08/16 UTC тем, кто держит позицию. Положительная ставка: лонги платят шортам.
+        // Выход по стопу/тейку случается внутри свечи уже после её открытия, поэтому момент на открытии свечи считается;
+        // выход по сигналу или в конце идёт по цене открытия, на этот момент позиция уже закрыта.
+        // Размер позиции для funding считаем равным размеру входа (без поправки на изменение цены).
+        val intraCandle = reason == ExitReason.STOP || reason == ExitReason.TAKE
+        val rates = costs.funding?.fundingSum(pos.entryTime, time, intraCandle) ?: 0.0
+        val funding = if (long) rates else -rates
+        return Trade(pos.side, pos.entryTime, time, pos.entryPrice, exitPrice, gross, fees, gross - fees - funding, reason, funding)
     }
 }

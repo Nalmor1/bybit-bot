@@ -10,6 +10,7 @@ data class Stats(
     val avgNet: Double,
     val profitFactor: Double,
     val maxDrawdown: Double,
+    val fundingSum: Double = 0.0,
 )
 
 object StatsCalc {
@@ -35,6 +36,7 @@ object StatsCalc {
             avgNet = trades.sumOf { it.net } / trades.size,
             profitFactor = if (lossSum > 0) winSum / lossSum else if (winSum > 0) Double.POSITIVE_INFINITY else 0.0,
             maxDrawdown = maxDd,
+            fundingSum = trades.sumOf { it.funding },
         )
     }
 }

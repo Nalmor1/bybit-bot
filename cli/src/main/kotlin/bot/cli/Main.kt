@@ -54,7 +54,7 @@ private fun usage() {
           download-deriv [--symbols BTCUSDT,ETHUSDT] [--days 1460] [--refresh-days N] [--out market-data]   (funding и open interest 4h)
           backtest [--strategy ema|breakout|boll] [--symbol BTCUSDT] [--interval 5]
                    ema: [--fast 9] [--slow 21]; breakout: [--n 20]; boll: [--n 20] [--k 2.0]
-                   [--stop 0.004] [--take 0.006] [--fee 0.00055] [--slip 0.0001] [--funding on|off] [--days N] [--out market-data]
+                   [--stop 0.004] [--take 0.006] [--fee 0.00055] [--slip 0.0001] [--funding on|off] [--min-train-trades 3] [--days N] [--out market-data]
           walkforward [--strategy ema|breakout|boll|funding|oi|all] [--symbol BTCUSDT] [--interval 5] [--train-days 60] [--test-days 30]
                    [--fee 0.00055] [--slip 0.0001] [--funding on|off] [--days N] [--out market-data]
         Адрес API можно сменить переменной окружения BYBIT_BASE_URL.
@@ -269,6 +269,7 @@ private fun walkforward(o: Map<String, String>) {
     require(candles.isNotEmpty()) { "нет данных $symbol ${interval.code}m, сначала download" }
     val trainDays = o["train-days"]?.toLong() ?: 60
     val testDays = o["test-days"]?.toLong() ?: 30
+    val minTrainTrades = (o["min-train-trades"] ?: "3").toInt().also { require(it > 0) { "--min-train-trades должен быть больше 0" } }
     val costs = costsFrom(o, symbol)
     val which = o["strategy"] ?: "ema"
     val names = if (which == "all") {
@@ -283,7 +284,7 @@ private fun walkforward(o: Map<String, String>) {
         available
     } else listOf(which)
 
-    println("$symbol ${interval.code}m, walk-forward: обучение $trainDays дн., тест $testDays дн.")
+    println("$symbol ${interval.code}m, walk-forward: обучение $trainDays дн., тест $testDays дн., минимум сделок на обучении $minTrainTrades")
     println("комиссия ${costs.takerFee * 100}% за сторону, проскальзывание ${costs.slippage * 100}% за сторону")
     println(if (costs.funding != null) {
         "funding: учтён в P&L всех стратегий (--funding on)"
@@ -303,7 +304,7 @@ private fun walkforward(o: Map<String, String>) {
         // Funding is both the signal source and a real cash flow for FundingFade.
         // Do not silently omit settlements from this strategy's P&L when --funding is not set.
         val strategyCosts = if (name == "funding") costs.copy(funding = strategyDerivs) else costs
-        val res = WalkForward.run(candles, interval.millis, candidates, trainDays * DAY_MS, testDays * DAY_MS, WARMUP_BARS, strategyCosts)
+        val res = WalkForward.run(candles, interval.millis, candidates, trainDays * DAY_MS, testDays * DAY_MS, WARMUP_BARS, strategyCosts, minTrainTrades = minTrainTrades)
         if (res.windows.isEmpty()) {
             println("Данных мало: нужно больше ${trainDays + testDays} дней")
             return
@@ -332,7 +333,7 @@ private fun walkforward(o: Map<String, String>) {
         } else {
             println("Вариантов: ${candidates.size}")
             for (w in res.windows) {
-                val what = w.bestLabel ?: "на обучении все варианты в минусе, стоим в стороне"
+                val what = w.bestLabel ?: "нет варианта с минимум $minTrainTrades сделками и положительным обучающим результатом, стоим в стороне"
                 println("${fmt(w.testFrom).take(10)} .. ${fmt(w.testTo).take(10)}: $what | обучение ${pct(w.trainStats.netSum)} | тест ${pct(w.testStats.netSum)} (${w.testStats.trades} сд.)")
             }
             println("ИТОГО вне выборки (тестовые окна):")

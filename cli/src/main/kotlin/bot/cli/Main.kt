@@ -83,7 +83,7 @@ private fun intervals(o: Map<String, String>) =
 private fun fmt(ms: Long?) = ms?.let { Instant.ofEpochMilli(it).toString() } ?: "-"
 
 private fun download(o: Map<String, String>) {
-    val base = System.getenv("BYBIT_BASE_URL") ?: "https://api.bybit.com"
+    val base = System.getenv("BYBIT_BASE_URL") ?: "https://api.bybit.eu"
     val client = BybitPublicClient(base)
     val store = CsvCandleStore(File(o["out"] ?: "market-data"))
     val days = (o["days"] ?: "365").toLong().also { require(it > 0) { "--days должен быть больше 0" } }

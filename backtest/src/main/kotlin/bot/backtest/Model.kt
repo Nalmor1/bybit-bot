@@ -23,6 +23,7 @@ data class Position(
     val entryIndex: Int,
     val capitalFraction: Double = 1.0,
     var maxAdverseExcursion: Double = 0.0,
+    var maxFavorableExcursion: Double = 0.0,
 )
 
 /** Консервативное управление риском для каждой отдельной сделки. */
@@ -98,4 +99,5 @@ data class Trade(
     val capitalFraction: Double = 1.0,
     /** Максимальное неблагоприятное движение цены от входа, до исполнения защитного стопа. */
     val maxAdverseExcursion: Double = 0.0,
+    val maxFavorableExcursion: Double = 0.0,
 )

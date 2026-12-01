@@ -142,3 +142,98 @@ Required data work before implementing those parts:
 3. Refresh historical data before strategy comparisons.
 4. Implement the OHLCV-only regime classifier as a new experimental module behind tests and walk-forward evaluation.
 5. Only then proceed to ATR exits and more data-intensive order-flow research.
+
+
+## Deeper transcript extraction (reviewed transcript sections)
+
+The transcript was reviewed beyond the introductory summary. The following details are explicitly stated by TraderXO and should shape the research design:
+
+### 1. Six-pillar process, not a standalone indicator strategy
+
+The conversation repeatedly frames performance as a complete process: understanding oneself, psychology/mindset, routine and goal setting, risk management, technical proficiency, strategy testing, trade execution and iterative journaling. The exact grouping varies in the discussion, but the core point is that technical signals alone are insufficient.
+
+Bot translation:
+- The automated system cannot model human fatigue or emotional discipline as if it were a market signal.
+- It can model objective equivalents: data-quality gate, volatility/liquidity gate, market-regime gate, setup checklist, risk gate and post-trade journal.
+- Every simulated trade should retain a machine-readable reason for entry, exit, rejection or skipped trade.
+- Add a strategy playbook and review report so that performance can be evaluated as a process.
+
+### 2. Expectancy and asymmetry
+
+TraderXO defines edge through positive expectancy, combining win rate, average win and average loss. He notes that a relatively small subset of the best trades may account for a large share of yearly performance.
+
+Bot translation:
+- Add expectancy in R-multiples as well as account-return units.
+- Report median trade, mean trade, win/loss ratio, profit factor, tail losses and contribution from the top 10% of trades.
+- Run a sensitivity test excluding the best 1%, 5% and 10% of trades. If the system collapses without a few outliers, disclose that concentration.
+- Avoid rejecting a low-win-rate strategy solely on win rate; evaluate expectancy and drawdown together.
+- Do not use the trader's personal weekly target or drawdown figures as bot parameters.
+
+### 3. Risk reduction during adverse movement
+
+The interview gives an example of reducing exposure when price moves against the intended level, rather than automatically allowing the original full risk to be lost. It also emphasizes that risk management is broader than notional size.
+
+Bot translation:
+- Add a separate experimental early-risk-reduction exit, with objective triggers defined before testing (e.g. failure to reclaim a level within N bars, adverse volatility expansion, or setup invalidation).
+- Compare it to the unchanged baseline exit on identical signals.
+- Account for extra fees and slippage from partial reductions.
+- Never allow this mechanism to widen the original stop or increase total risk.
+- Keep this distinct from the existing protective stop and portfolio circuit breaker.
+
+### 4. Dynamic sizing and adding to winners
+
+The transcript describes dynamic position size, reducing exposure against the position and adding to winners. It does not provide a complete universal mechanical formula.
+
+Bot translation:
+- Do not infer a precise add-on rule from a verbal example.
+- Create explicit candidate rules and label them as our hypotheses, not TraderXO's exact rules.
+- Enforce a portfolio risk budget after every add-on, using stop distance and transaction costs.
+- No averaging down. Test add-ons only after favourable movement and a confirmed continuation trigger.
+- Include a no-add baseline and report whether incremental return compensates for added costs and tail risk.
+
+### 5. Strategy filters should be derived from a defined strategy
+
+TraderXO explains that a scanner/filter is useful when it is built around a known strategy, not when it simply chases momentum or unusual volume without a hypothesis.
+
+Bot translation:
+- Each strategy candidate must define a formal setup and trigger first.
+- Only then build a scanner from its conditions.
+- Record why a signal passed or failed each filter.
+- Treat relative-volume or volatility alerts as attention flags, not automatic entries.
+
+### 6. Market context and situational awareness
+
+The transcript mentions market profile, flow, book depth, 24-hour volume, liquidations, news and open interest as context to review before execution. It also names trend, range, breakout, rotation and mean-reversion environments, and mentions ATR for volatility awareness.
+
+Bot translation:
+- OHLCV-only regime detection is a first-stage approximation, not a complete reproduction of his discretionary process.
+- Volume profile derived from OHLCV candles must be explicitly labelled approximate because candle volume cannot reveal the true distribution of traded volume at each price.
+- Order flow, book depth and liquidation analysis require suitable timestamped historical trades, order-book updates and liquidation events.
+- Do not use current/future funding, OI or news values in historical decisions; verify event timestamps and availability at each decision time.
+
+### 7. A strategy must be explainable and repeatable
+
+TraderXO says a strategy should be explainable in a few minutes, with repeatable patterns and a clear process. He also discusses maintaining a playbook and journaling.
+
+Bot translation:
+- Every candidate needs a concise rule card: hypothesis, eligible regime, setup, trigger, invalidation, stop, exit, sizing, execution assumptions and no-trade conditions.
+- A candidate that cannot be specified without discretionary hindsight is not ready for automated backtesting.
+- Preserve the exact data range, parameter set, code commit and cost model for every run.
+
+## Transcript-derived implementation acceptance criteria
+
+A proposed strategy or filter is not eligible for promotion unless:
+1. Its rules can be stated without hindsight and are implemented causally.
+2. It passes unit tests for boundary conditions and lookahead leakage.
+3. It has a sufficiently large sample; small samples are marked exploratory.
+4. It has positive net expectancy after realistic costs on out-of-sample data.
+5. It survives increased fee/slippage assumptions and reasonable parameter perturbations.
+6. Its returns are not dependent on a handful of exceptional trades.
+7. Its drawdown, tail loss and time-under-water are acceptable under a predeclared risk policy.
+8. It is compared with the same base strategy without the new filter/exit, so the incremental value is measurable.
+
+## Source citation for this deeper extraction
+
+The transcript's table of contents and full text are available here:
+- https://zencastr.com/z/NsBYVQlb
+- Key segments: risk management and drawdown around 00:58; dynamic risk and adding to winners around 01:07; strategy creation and volatility regimes around 01:21.

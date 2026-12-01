@@ -202,11 +202,16 @@ private fun backtest(o: Map<String, String>) {
 
 private const val WARMUP_BARS = 300
 
-private fun loadDerivs(o: Map<String, String>, symbol: String): DerivData {
+private fun loadDerivs(o: Map<String, String>, symbol: String, strategy: String): DerivData {
     val store = CsvSeriesStore(File(o["out"] ?: "market-data"))
     val funding = store.load("${symbol}_funding")
     val oi = store.load("${symbol}_oi4h")
-    require(funding.isNotEmpty() && oi.isNotEmpty()) { "нет данных funding/OI для $symbol, сначала download-deriv" }
+    if (strategy == "funding") require(funding.isNotEmpty()) {
+        "нет данных funding для $symbol, сначала download-deriv"
+    }
+    if (strategy == "oi") require(oi.isNotEmpty()) {
+        "нет данных open interest для $symbol, сначала download-deriv"
+    }
     return DerivData(funding, oi)
 }
 
@@ -263,7 +268,7 @@ private fun walkforward(o: Map<String, String>) {
     for (name in names) {
         val candidates = if (name in Grids.derivNames) {
             require(interval == Interval.H4) { "стратегии funding и oi считаются только на 4h (--interval 240)" }
-            Grids.byName(name, loadDerivs(o, symbol), interval.millis)
+            Grids.byName(name, loadDerivs(o, symbol, name), interval.millis)
         } else Grids.byName(name)
         val res = WalkForward.run(candles, interval.millis, candidates, trainDays * DAY_MS, testDays * DAY_MS, WARMUP_BARS, costs)
         if (res.windows.isEmpty()) {

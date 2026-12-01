@@ -257,4 +257,20 @@ class BacktesterIntegrityTest {
         assertTrue(result.oosTrades.isEmpty())
     }
 
+    @Test
+    fun trendBreakoutRejectsLongBreakoutBelowEmaTrend() {
+        val strategy = TrendBreakout(n = 2, fast = 2, slow = 3)
+        val closes = listOf(20.0, 18.0, 16.0, 14.0, 15.0, 16.0)
+        val history = closes.mapIndexed { i, close ->
+            Candle(i * 60_000L, close, close, close, close, 1.0, close)
+        }
+        assertEquals(Action.Hold, strategy.onCandle(history, null))
+    }
+
+    @Test
+    fun trendBreakoutRejectsInvalidEmaPeriods() {
+        assertFailsWith<IllegalArgumentException> { TrendBreakout(n = 20, fast = 50, slow = 50) }
+        assertFailsWith<IllegalArgumentException> { TrendBreakout(n = 1, fast = 5, slow = 20) }
+    }
+
 }

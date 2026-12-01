@@ -48,7 +48,7 @@ private data class OiItem(val openInterest: String, val timestamp: String)
 
 /** Публичные (без ключей) рыночные данные Bybit v5, USDT Perpetual (category=linear). */
 class BybitPublicClient(
-    private val baseUrl: String = "https://api.bybit.com",
+    private val baseUrl: String = "https://api.bybit.eu",
     private val http: OkHttpClient = OkHttpClient.Builder()
         .callTimeout(Duration.ofSeconds(20))
         .build(),

@@ -271,7 +271,17 @@ private fun walkforward(o: Map<String, String>) {
     val testDays = o["test-days"]?.toLong() ?: 30
     val costs = costsFrom(o, symbol)
     val which = o["strategy"] ?: "ema"
-    val names = if (which == "all") Grids.names else listOf(which)
+    val names = if (which == "all") {
+        val available = Grids.names.toMutableList()
+        if (interval == Interval.H4) {
+            val series = CsvSeriesStore(File(o["out"] ?: "market-data"))
+            if (series.load("${symbol}_funding").isNotEmpty()) available += "funding"
+            if (series.load("${symbol}_oi4h").isNotEmpty()) available += "oi"
+        } else {
+            println("Funding и OI пропущены: для них нужен интервал 240 (4h)")
+        }
+        available
+    } else listOf(which)
 
     println("$symbol ${interval.code}m, walk-forward: обучение $trainDays дн., тест $testDays дн.")
     println("комиссия ${costs.takerFee * 100}% за сторону, проскальзывание ${costs.slippage * 100}% за сторону")
@@ -295,6 +305,19 @@ private fun walkforward(o: Map<String, String>) {
             val pf = if (st.profitFactor.isInfinite()) "inf" else String.format(Locale.US, "%.2f", st.profitFactor)
             println("$name (${candidates.size} вариантов): торговали в $traded из ${res.windows.size} окон, сделок ${st.trades}, " +
                 "до комиссий ${pct(st.grossSum)}, комиссии -${String.format(Locale.US, "%.2f", st.feeSum * 100)}%, funding ${pct(-st.fundingSum)}, итог ${pct(st.netSum)}, PF $pf")
+            val windowReturns = res.windows.map { it.testStats.netSum }.sorted()
+            val medianWindow = if (windowReturns.size % 2 == 1) {
+                windowReturns[windowReturns.size / 2]
+            } else {
+                (windowReturns[windowReturns.size / 2 - 1] + windowReturns[windowReturns.size / 2]) / 2.0
+            }
+            val positiveWindows = res.windows.count { it.testStats.netSum > 0.0 }
+            println("  прибыльных тестовых окон: $positiveWindows/${res.windows.size} (${String.format(Locale.US, "%.1f", positiveWindows * 100.0 / res.windows.size)}%), медиана окна: ${pct(medianWindow)}")
+            val frequent = res.windows.mapNotNull { it.bestLabel }
+                .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(3)
+            if (frequent.isNotEmpty()) {
+                println("  чаще выбранные параметры: " + frequent.joinToString("; ") { "${it.key} — ${it.value} раз" })
+            }
         } else {
             println("Вариантов: ${candidates.size}")
             for (w in res.windows) {

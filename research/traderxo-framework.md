@@ -498,3 +498,19 @@ The exact TraderXO scanner EMA 12/25 combination is included in the predeclared 
 3. Validate third-party funding Parquet files and historical OI archives, or arrange a permitted EEA-region collector. Never label price-only results as funding-adjusted.
 4. Add explicit gap-through-stop and cost stress reporting to the research summary.
 5. Keep all candidates in research until forward/shadow tests and execution-quality measurements are available.
+
+
+## Data provenance correction and research hold — 1 Dec 2026
+
+**Important: the walk-forward figures in the preceding section are provisional and must not be treated as verified strategy performance.**
+
+The run log showed that BTCUSDT 4h (14,646 candles, latest 2026-11-30 04:00 UTC) and ETHUSDT 4h (12,518 candles, latest 2026-11-30 04:00 UTC) were downloaded by GitHub Actions from the third-party Hugging Face dataset `rogerdehe/klines-bybit`. They were not fetched directly from Bybit in that run. The data were structurally checked and fresh at run time, but their third-party provenance means exchange accuracy/completeness has not been independently established.
+
+The Bybit funding and open-interest download returned HTTP 403 from the GitHub-hosted runner. Therefore those walk-forward figures were **price-only**: no funding cashflows were included in the general strategy runs and no OI-based strategy data were available. They were not silently using old funding/OI files; the derivative download failed and derivative-specific steps were skipped. Consequently, the earlier return and drawdown figures are not valid as a final assessment of a perpetual-futures strategy.
+
+The workflow has now been changed to fail closed for research: GitHub Actions no longer downloads candle, funding, or OI data from either Bybit or third-party archives. Research is skipped until all six externally supplied files exist in `market-data/`:
+- `BTCUSDT_240.csv`, `ETHUSDT_240.csv`
+- `BTCUSDT_funding.csv`, `ETHUSDT_funding.csv`
+- `BTCUSDT_oi4h.csv`, `ETHUSDT_oi4h.csv`
+
+The workflow reports row counts, first/last timestamps, coverage and freshness, validates the series schema, and requires funding/OI history before running derivative-aware walk-forward tests. No results should be promoted until the actual supplied files have been inspected and validated. The previous figures are retained only as historical exploratory output and are explicitly superseded by this hold.

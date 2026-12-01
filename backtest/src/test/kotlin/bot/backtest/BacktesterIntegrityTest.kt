@@ -70,6 +70,7 @@ class BacktesterIntegrityTest {
         val d = DerivData(listOf(TimedValue(100, 0.01), TimedValue(200, 0.02)), emptyList())
         assertEquals(0.01, d.fundingAt(199))
         assertEquals(0.02, d.fundingAt(200))
-        assertEquals(0.01, d.fundingSum(100, 200, false), 1e-12)
+        assertEquals(0.01, d.fundingSum(99, 200, false), 1e-12)
+        assertEquals(0.03, d.fundingSum(99, 200, true), 1e-12)
     }
 }

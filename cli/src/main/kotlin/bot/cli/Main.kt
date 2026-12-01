@@ -185,7 +185,7 @@ private fun backtest(o: Map<String, String>) {
         else -> error("Неизвестная стратегия: $name (доступны: ema, breakout, boll)")
     }
     val costs = costsFrom(o, symbol)
-    val trades = Backtester.run(candles, strategy, costs)
+    val trades = Backtester.run(candles, strategy, costs, barMillis = interval.millis)
     println("$symbol ${interval.code}m, ${strategy.name}, период ${fmt(candles.first().openTime)} .. ${fmt(candles.last().openTime)}")
     println("комиссия ${costs.takerFee * 100}% за сторону, проскальзывание ${costs.slippage * 100}% за сторону")
     println(if (costs.funding != null) "funding: учтён в P&L" else "funding: не учтён (включить: --funding on)")

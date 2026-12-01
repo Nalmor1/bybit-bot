@@ -22,8 +22,8 @@ object StatsCalc {
     fun of(trades: List<Trade>): Stats {
         if (trades.isEmpty()) return Stats(0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
         val wins = trades.filter { it.net > 0 }
-        val winSum = wins.sumOf { it.net }
-        val lossSum = -trades.filter { it.net <= 0 }.sumOf { it.net }
+        val winSum = wins.sumOf { it.net * it.capitalFraction }
+        val lossSum = -trades.filter { it.net <= 0 }.sumOf { it.net * it.capitalFraction }
         var cum = 0.0
         var peak = 0.0
         var maxDd = 0.0
@@ -31,7 +31,8 @@ object StatsCalc {
         var equityPeak = 1.0
         var equityMaxDd = 0.0
         for (t in trades) {
-            cum += t.net
+            val weightedNet = t.net * t.capitalFraction
+            cum += weightedNet
             if (cum > peak) peak = cum
             if (peak - cum > maxDd) maxDd = peak - cum
 
@@ -54,13 +55,13 @@ object StatsCalc {
         return Stats(
             trades = trades.size,
             winRate = wins.size.toDouble() / trades.size,
-            grossSum = trades.sumOf { it.gross },
-            feeSum = trades.sumOf { it.fees },
-            netSum = trades.sumOf { it.net },
-            avgNet = trades.sumOf { it.net } / trades.size,
+            grossSum = trades.sumOf { it.gross * it.capitalFraction },
+            feeSum = trades.sumOf { it.fees * it.capitalFraction },
+            netSum = trades.sumOf { it.net * it.capitalFraction },
+            avgNet = trades.sumOf { it.net * it.capitalFraction } / trades.size,
             profitFactor = if (lossSum > 0) winSum / lossSum else if (winSum > 0) Double.POSITIVE_INFINITY else 0.0,
             maxDrawdown = maxDd,
-            fundingSum = trades.sumOf { it.funding },
+            fundingSum = trades.sumOf { it.funding * it.capitalFraction },
             compoundedReturn = equity - 1.0,
             compoundedDrawdown = equityMaxDd,
         )

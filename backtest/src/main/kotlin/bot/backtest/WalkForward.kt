@@ -46,12 +46,15 @@ object WalkForward {
         while (trainFrom + trainMs + testMs <= last) {
             val testFrom = trainFrom + trainMs
             val testTo = testFrom + testMs
-            val trainSlice = candles.subList(lowerBound(candles, trainFrom), lowerBound(candles, testFrom))
+            // Give indicators pre-training history, but exclude warmup-period trades from model selection.
+            val trainStart = lowerBound(candles, trainFrom)
+            val trainWarmupStart = maxOf(0, trainStart - warmupBars)
+            val trainSlice = candles.subList(trainWarmupStart, lowerBound(candles, testFrom))
 
             var best: Candidate? = null
             var bestStats: Stats? = null
             for (cand in candidates) {
-                val st = StatsCalc.of(Backtester.run(trainSlice, cand.create(), costs, barMillis = barMillis))
+                val st = StatsCalc.of(Backtester.run(trainSlice, cand.create(), costs, tradeFrom = trainFrom, barMillis = barMillis))
                 if (bestStats == null || st.netSum > bestStats.netSum) {
                     best = cand
                     bestStats = st

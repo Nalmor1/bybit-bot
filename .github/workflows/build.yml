@@ -156,6 +156,37 @@ jobs:
           PY
       - name: Проверка полноты свечей
         run: java -jar cli/build/libs/bot-cli.jar check --symbols BTCUSDT,ETHUSDT --intervals 240 --days 2000 --out market-data
+      # Structural integrity is not enough: never publish research based on a stale or too-short archive.
+      - name: Проверка актуальности и покрытия данных
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import csv, datetime, sys
+          now = datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000
+          requirements = {"BTCUSDT": 2100, "ETHUSDT": 1460}
+          failures = []
+          for symbol, min_days in requirements.items():
+              path = f"market-data/{symbol}_240.csv"
+              with open(path, newline="", encoding="utf-8") as f:
+                  rows = list(csv.DictReader(f))
+              if not rows:
+                  failures.append(f"{symbol}: empty dataset")
+                  continue
+              first = int(rows[0]["openTime"])
+              last = int(rows[-1]["openTime"])
+              age_days = (now - last) / 86_400_000
+              span_days = (last - first) / 86_400_000
+              print(f"{symbol}: first={datetime.datetime.fromtimestamp(first/1000, datetime.timezone.utc).isoformat()}, "
+                    f"last={datetime.datetime.fromtimestamp(last/1000, datetime.timezone.utc).isoformat()}, "
+                    f"age={age_days:.1f}d, span={span_days:.1f}d")
+              if age_days > 7:
+                  failures.append(f"{symbol}: latest candle is {age_days:.1f} days old (limit 7)")
+              if span_days < min_days * 0.99:
+                  failures.append(f"{symbol}: only {span_days:.1f} days available; need at least {min_days * 0.99:.1f}")
+          if failures:
+              print("Research blocked: " + "; ".join(failures), file=sys.stderr)
+              sys.exit(1)
+          PY
       - name: Walk-forward на исторических данных Bybit
         run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy all --symbol BTCUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --out market-data
       # Cost sensitivity: test whether the selected price-based strategies survive

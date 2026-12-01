@@ -43,7 +43,13 @@ data class CostModel(
     val takeProfitFee: Double = takerFee,
     /** Если задан, в сделку включается funding за время удержания (null: funding не учитывается). */
     val funding: DerivData? = null,
-)
+) {
+    init {
+        require(takerFee.isFinite() && takerFee in 0.0..<1.0) { "takerFee должен быть в диапазоне [0, 1)" }
+        require(takeProfitFee.isFinite() && takeProfitFee in 0.0..<1.0) { "takeProfitFee должен быть в диапазоне [0, 1)" }
+        require(slippage.isFinite() && slippage in 0.0..<1.0) { "slippage должен быть в диапазоне [0, 1)" }
+    }
+}
 
 enum class ExitReason { STOP, TAKE, SIGNAL, END }
 

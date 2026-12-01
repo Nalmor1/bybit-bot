@@ -73,4 +73,32 @@ class BacktesterIntegrityTest {
         assertEquals(0.01, d.fundingSum(99, 200, false), 1e-12)
         assertEquals(0.03, d.fundingSum(99, 200, true), 1e-12)
     }
+    @Test
+    fun walkForwardWarmupCannotCreatePreTestTradeOrCarryPositionIntoOos() {
+        val bars = listOf(
+            candle(0), candle(60_000), candle(120_000),
+            candle(180_000), candle(240_000)
+        )
+        val candidate = Candidate("always-long") {
+            object : Strategy {
+                override val name = "always-long"
+                override fun onCandle(history: List<Candle>, position: Position?) =
+                    if (position == null) Action.Enter(Side.LONG) else Action.Hold
+            }
+        }
+        val result = WalkForward.run(
+            candles = bars,
+            barMillis = 60_000,
+            candidates = listOf(candidate),
+            trainMs = 120_000,
+            testMs = 120_000,
+            warmupBars = 2,
+            costs = CostModel(takerFee = 0.0, slippage = 0.0),
+            standAsideIfLosing = false
+        )
+        assertEquals(1, result.oosTrades.size)
+        assertEquals(120_000L, result.oosTrades.single().entryTime)
+        assertEquals(240_000L, result.oosTrades.single().exitTime)
+    }
+
 }

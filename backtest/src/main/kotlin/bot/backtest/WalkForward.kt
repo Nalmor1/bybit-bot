@@ -90,21 +90,19 @@ object WalkForward {
                     Backtester.run(slice, best.create(), costs, tradeFrom = testFrom, barMillis = barMillis)
                 }
 
-            // Enforce a portfolio-level OOS drawdown stop across all rolling test windows.
+            // Enforce a portfolio-level OOS realised-equity drawdown stop across all rolling test windows.
             // Keep the trade that breaches the limit, then stand aside for all later windows.
             val acceptedTrades = ArrayList<Trade>()
             for (trade in testTrades) {
                 acceptedTrades.add(trade)
                 val fraction = trade.capitalFraction.coerceIn(0.0, 1.0)
-                val favorableEquity = oosEquity * (1.0 + fraction * trade.maxFavorableExcursion)
-                if (favorableEquity > oosPeak) oosPeak = favorableEquity
-                val adverseLoss = trade.maxAdverseExcursion + trade.fees + trade.funding.coerceAtLeast(0.0)
-                val adverseEquity = oosEquity * (1.0 - fraction * adverseLoss)
-                val adverseDrawdown = 1.0 - adverseEquity / oosPeak
+                // MAE/MFE are extrema without timestamps; treating them as an ordered
+                // intratrade path can manufacture a drawdown that never occurred.
+                // The OOS breaker therefore uses realised equity after each completed trade.
                 oosEquity *= (1.0 + fraction * trade.net).coerceAtLeast(0.0)
-                val realizedDrawdown = 1.0 - oosEquity / oosPeak
+                val realisedDrawdown = if (oosPeak > 0.0) 1.0 - oosEquity / oosPeak else 0.0
                 if (oosEquity > oosPeak) oosPeak = oosEquity
-                if (maxOf(adverseDrawdown, realizedDrawdown) >= maxOosDrawdown) {
+                if (realisedDrawdown >= maxOosDrawdown) {
                     haltedByRisk = true
                     break
                 }

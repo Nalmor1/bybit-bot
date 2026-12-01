@@ -186,6 +186,9 @@ jobs:
           PY
       # Pull official public Bybit funding and open-interest history; keep price-only runs above as baselines.
       - name: Загрузка funding и open interest Bybit
+        env:
+          # Use the EEA endpoint: GitHub-hosted runners may originate from US IP space.
+          BYBIT_BASE_URL: https://api.bybit.eu
         run: java -jar cli/build/libs/bot-cli.jar download-deriv --symbols BTCUSDT,ETHUSDT --days 1460 --out market-data
       - name: Проверка рядов funding и open interest
         shell: bash

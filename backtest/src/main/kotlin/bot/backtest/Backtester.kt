@@ -13,6 +13,7 @@ object Backtester {
         costs: CostModel = CostModel(),
         tradeFrom: Long? = null,
         barMillis: Long = 0L,
+        risk: RiskConfig = RiskConfig(),
     ): List<Trade> {
         require(barMillis > 0L) { "barMillis должен быть положительным: он нужен для точного времени закрытия и funding" }
         require(candles.zipWithNext().all { (a, b) -> b.openTime > a.openTime }) {
@@ -43,13 +44,14 @@ object Backtester {
                         trades.add(close(cur, c.openTime, market(c.open, cur.side == Side.SHORT, costs), ExitReason.SIGNAL, costs.takerFee, costs))
                         pos = null
                     }
-                    if (pos == null) pos = open(order, c, j, costs)
+                    if (pos == null) pos = open(order, c, j, costs, risk)
                 }
                 Action.Hold -> {}
             }
 
             val cur = pos
             if (cur != null) {
+                updateAdverseExcursion(cur, c)
                 val hit = checkStopTake(cur, c, costs)
                 if (hit != null) {
                     trades.add(hit)
@@ -71,12 +73,29 @@ object Backtester {
     private fun market(price: Double, buying: Boolean, costs: CostModel) =
         if (buying) price * (1 + costs.slippage) else price * (1 - costs.slippage)
 
-    private fun open(order: Action.Enter, c: Candle, index: Int, costs: CostModel): Position {
+    private fun open(order: Action.Enter, c: Candle, index: Int, costs: CostModel, risk: RiskConfig): Position {
         val long = order.side == Side.LONG
         val entry = market(c.open, buying = long, costs = costs)
-        val stop = order.stopPct?.let { if (long) entry * (1 - it) else entry * (1 + it) }
+        // Every position receives a protective stop, even if a strategy did not specify one.
+        val effectiveStopPct = order.stopPct ?: risk.defaultStopPct
+        val stop = if (long) entry * (1 - effectiveStopPct) else entry * (1 + effectiveStopPct)
         val take = order.takePct?.let { if (long) entry * (1 + it) else entry * (1 - it) }
-        return Position(order.side, entry, stop, take, c.openTime, index)
+        // Size from worst-case stop distance plus conservative round-trip fees and slippage.
+        val estimatedLoss = effectiveStopPct + 2.0 * costs.takerFee + 2.0 * costs.slippage
+        val capitalFraction = minOf(risk.maxPositionFraction, risk.riskPerTrade / estimatedLoss)
+        return Position(order.side, entry, stop, take, c.openTime, index, capitalFraction)
+    }
+
+    private fun updateAdverseExcursion(pos: Position, c: Candle) {
+        val long = pos.side == Side.LONG
+        val stop = pos.stopPrice
+        val adversePrice = if (long) {
+            if (stop != null && c.open <= stop) c.open else if (stop != null) maxOf(c.low, stop) else c.low
+        } else {
+            if (stop != null && c.open >= stop) c.open else if (stop != null) minOf(c.high, stop) else c.high
+        }
+        val adverse = if (long) 1.0 - adversePrice / pos.entryPrice else adversePrice / pos.entryPrice - 1.0
+        pos.maxAdverseExcursion = maxOf(pos.maxAdverseExcursion, adverse.coerceAtLeast(0.0))
     }
 
     /** If stop and take are both touched in one candle, assume the adverse stop executes. */
@@ -105,6 +124,9 @@ object Backtester {
         val inclusive = reason == ExitReason.STOP || reason == ExitReason.TAKE || reason == ExitReason.END
         val rates = costs.funding?.fundingSum(pos.entryTime, time, inclusive) ?: 0.0
         val funding = if (long) rates else -rates
-        return Trade(pos.side, pos.entryTime, time, pos.entryPrice, exitPrice, gross, fees, gross - fees - funding, reason, funding)
+        return Trade(
+            pos.side, pos.entryTime, time, pos.entryPrice, exitPrice, gross, fees,
+            gross - fees - funding, reason, funding, pos.capitalFraction, pos.maxAdverseExcursion
+        )
     }
 }

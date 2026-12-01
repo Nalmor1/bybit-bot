@@ -154,7 +154,15 @@ private fun loadCandles(o: Map<String, String>, symbol: String, interval: Interv
     val days = o["days"]?.toLongOrNull() ?: return all
     if (all.isEmpty()) return all
     val from = all.last().openTime - days * DAY_MS
-    return all.filter { it.openTime >= from }
+    val selected = all.filter { it.openTime >= from }
+    val quality = DataQuality.check(selected, interval)
+    require(quality.ok) {
+        "данные $symbol ${interval.code}m не прошли проверку: пропусков=${quality.gaps.size}, " +
+            "дубликатов=${quality.duplicates}, не по порядку=${quality.outOfOrder}, " +
+            "битых=${quality.badCandles}, неверное время=${quality.unalignedTimestamps}, " +
+            "незакрытых=${quality.unfinishedCandles}. Выполните check и исправьте/перекачайте данные."
+    }
+    return selected
 }
 
 private fun costsFrom(o: Map<String, String>, symbol: String? = null): CostModel {

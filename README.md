@@ -4,7 +4,7 @@
 
 ## Автоматика (GitHub Actions)
 
-При push и pull request запускаются Gradle tests. Публикация `bot-cli.jar` в Release `data-latest` выполняется только после успешных тестов при push в `main`. Ручной запуск доступен через Actions. Ежедневного расписания сейчас нет.
+При push и pull request запускаются Gradle tests и проверяется сборка `bot-cli.jar`. Публикация JAR в Release `data-latest` выполняется только после успешной проверки при push в `main`. Ручной запуск доступен через Actions. Ежедневного расписания сейчас нет.
 
 ## Ручной запуск (Termux)
 

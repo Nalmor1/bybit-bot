@@ -151,10 +151,13 @@ private fun aggregate(o: Map<String, String>) {
 
 private fun loadCandles(o: Map<String, String>, symbol: String, interval: Interval): List<Candle> {
     val all = CsvCandleStore(File(o["out"] ?: "market-data")).load(symbol, interval)
-    val days = o["days"]?.toLongOrNull() ?: return all
     if (all.isEmpty()) return all
-    val from = all.last().openTime - days * DAY_MS
-    val selected = all.filter { it.openTime >= from }
+    val days = o["days"]?.toLongOrNull()
+    val selected = if (days == null) all else {
+        require(days > 0) { "--days должен быть больше 0" }
+        val from = all.last().openTime - days * DAY_MS
+        all.filter { it.openTime >= from }
+    }
     val quality = DataQuality.check(selected, interval)
     require(quality.ok) {
         "данные $symbol ${interval.code}m не прошли проверку: пропусков=${quality.gaps.size}, " +

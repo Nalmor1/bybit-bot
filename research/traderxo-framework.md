@@ -316,3 +316,21 @@ The transcript's 15-principle segment is more specific than a generic "backtest 
 - Keep the 15 principles as a research checklist; do not pretend that all fifteen are already implemented in the current bot.
 
 Source: full TraderXO transcript, especially execution / risk / ATR around 00:40-00:48, risk and drawdown around 01:12-01:15, dynamic sizing around 01:16-01:19, and strategy creation principles around 01:21-01:34: https://zencastr.com/z/NsBYVQlb
+
+
+## Drawdown-breaker interpretation correction (1 Dec 2026)
+
+A closer code review changes the interpretation of the earlier OOS drawdown discrepancy:
+
+- `WalkForward` checks the OOS drawdown after each completed trade and deliberately retains the trade that breaches the limit before halting later trades.
+- A stop is not a guaranteed loss cap if a candle opens beyond the stop. `Backtester.updateAdverseExcursion` uses the opening price when the open has already crossed the stop; `checkStopTake` likewise models execution at the worse opening price. This can make the realised loss much larger than the risk estimate based on nominal stop distance.
+- Therefore, an aggregate OOS drawdown above 15% can be a real gap-through-stop overshoot, not necessarily a mismatch between the breaker and report. The reported ETH EMA 26.81% result is not yet attributed to a specific cause; the breaching trade(s) must be identified before concluding.
+
+Required diagnostic work:
+1. Record the exact trade that trips the OOS breaker: symbol, strategy, entry/exit timestamps, side, stop price, exit price, stop gap in %, capital fraction, MAE/MFE, fees/funding and pre/post-trade equity.
+2. Report how much of the overshoot came from the breaching trade versus drawdown already accumulated before it.
+3. Add a gap-through-stop metric and tests for both long and short positions opening beyond the stop.
+4. Distinguish the configured drawdown threshold from the realised maximum drawdown after execution slippage/gaps. Do not describe a 15% breaker as a hard maximum-loss guarantee.
+5. Consider a conservative portfolio emergency policy, but do not assume any software rule can guarantee a fixed loss cap through exchange outages, discontinuous markets or unavailable liquidity.
+
+This is a risk-model limitation to measure and communicate, not something to "fix" by suppressing the observed drawdown.

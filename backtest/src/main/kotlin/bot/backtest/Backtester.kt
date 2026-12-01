@@ -3,15 +3,30 @@ package bot.backtest
 import bot.model.Candle
 
 object Backtester {
-    fun run(candles: List<Candle>, strategy: Strategy, costs: CostModel = CostModel()): List<Trade> {
+    /**
+     * tradeFrom allows indicator warmup without allowing positions or orders before the OOS boundary.
+     * The strategy still receives warmup candles and its final warmup signal can execute at tradeFrom.
+     */
+    fun run(
+        candles: List<Candle>,
+        strategy: Strategy,
+        costs: CostModel = CostModel(),
+        tradeFrom: Long? = null,
+        barMillis: Long = 0L,
+    ): List<Trade> {
+        require(barMillis >= 0L) { "barMillis не может быть отрицательным" }
         val trades = ArrayList<Trade>()
         var pos: Position? = null
         var pending: Action = Action.Hold
 
         for (j in candles.indices) {
             val c = candles[j]
+            if (tradeFrom != null && c.openTime < tradeFrom) {
+                // Warmup: update strategy state only. Never execute orders or hold a position.
+                pending = strategy.onCandle(candles.subList(0, j + 1), null)
+                continue
+            }
 
-            // 1. Решение, принятое по закрытию предыдущей свечи, исполняется по открытию этой.
             val order = pending
             pending = Action.Hold
             when (order) {
@@ -30,7 +45,6 @@ object Backtester {
                 Action.Hold -> {}
             }
 
-            // 2. Стоп и тейк внутри свечи.
             val cur = pos
             if (cur != null) {
                 val hit = checkStopTake(cur, c, costs)
@@ -39,21 +53,18 @@ object Backtester {
                     pos = null
                 }
             }
-
-            // 3. Решение по закрытию свечи (видит историю только до j включительно).
             pending = strategy.onCandle(candles.subList(0, j + 1), pos)
         }
 
-        // Остаток закрываем по последнему close, чтобы результат не терял открытую сделку.
         val last = candles.lastOrNull()
         val rest = pos
         if (last != null && rest != null) {
-            trades.add(close(rest, last.openTime, market(last.close, rest.side == Side.SHORT, costs), ExitReason.END, costs.takerFee, costs))
+            val closeTime = last.openTime + barMillis
+            trades.add(close(rest, closeTime, market(last.close, rest.side == Side.SHORT, costs), ExitReason.END, costs.takerFee, costs))
         }
         return trades
     }
 
-    /** Рыночная цена с проскальзыванием: покупка дороже, продажа дешевле. */
     private fun market(price: Double, buying: Boolean, costs: CostModel) =
         if (buying) price * (1 + costs.slippage) else price * (1 - costs.slippage)
 
@@ -65,7 +76,7 @@ object Backtester {
         return Position(order.side, entry, stop, take, c.openTime, index)
     }
 
-    /** Если в одной свече задеты и стоп, и тейк, считаем худшее: сработал стоп. Гэп через стоп исполняется по open. */
+    /** If stop and take are both touched in one candle, assume the adverse stop executes. */
     private fun checkStopTake(pos: Position, c: Candle, costs: CostModel): Trade? {
         val long = pos.side == Side.LONG
         val stop = pos.stopPrice
@@ -86,12 +97,10 @@ object Backtester {
         val ratio = exitPrice / pos.entryPrice
         val gross = if (long) ratio - 1 else 1 - ratio
         val fees = costs.takerFee + exitFeeRate * ratio
-        // Funding начисляется в моменты 00/08/16 UTC тем, кто держит позицию. Положительная ставка: лонги платят шортам.
-        // Выход по стопу/тейку случается внутри свечи уже после её открытия, поэтому момент на открытии свечи считается;
-        // выход по сигналу или в конце идёт по цене открытия, на этот момент позиция уже закрыта.
-        // Размер позиции для funding считаем равным размеру входа (без поправки на изменение цены).
-        val intraCandle = reason == ExitReason.STOP || reason == ExitReason.TAKE
-        val rates = costs.funding?.fundingSum(pos.entryTime, time, intraCandle) ?: 0.0
+        // Funding events are charged in (entry, exit] for intrabar exits and END,
+        // but in (entry, exit) for signal exits executed at the candle open.
+        val inclusive = reason == ExitReason.STOP || reason == ExitReason.TAKE || reason == ExitReason.END
+        val rates = costs.funding?.fundingSum(pos.entryTime, time, inclusive) ?: 0.0
         val funding = if (long) rates else -rates
         return Trade(pos.side, pos.entryTime, time, pos.entryPrice, exitPrice, gross, fees, gross - fees - funding, reason, funding)
     }

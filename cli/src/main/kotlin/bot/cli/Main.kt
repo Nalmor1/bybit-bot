@@ -314,6 +314,7 @@ private fun walkforward(o: Map<String, String>) {
         }
         firstTest = res.windows.first().testFrom
         val st = StatsCalc.of(res.oosTrades)
+        if (res.haltedByRisk) println("  ЗАЩИТА: торговля остановлена после достижения лимита просадки 15% на OOS-участке")
         val selectedWindows = res.windows.count { it.bestLabel != null }
         val activeWindows = res.windows.filter { it.testStats.trades > 0 }
         if (which == "all") {

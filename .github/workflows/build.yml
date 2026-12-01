@@ -184,6 +184,48 @@ jobs:
               print("Research blocked: " + "; ".join(failures), file=sys.stderr)
               sys.exit(1)
           PY
+      # Pull official public Bybit funding and open-interest history; keep price-only runs above as baselines.
+      - name: Загрузка funding и open interest Bybit
+        run: java -jar cli/build/libs/bot-cli.jar download-deriv --symbols BTCUSDT,ETHUSDT --days 1460 --out market-data
+      - name: Проверка рядов funding и open interest
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import csv, datetime, os, sys
+          now = datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000
+          failures = []
+          for symbol in ("BTCUSDT", "ETHUSDT"):
+              for kind in ("funding", "oi4h"):
+                  path = f"market-data/{symbol}_{kind}.csv"
+                  if not os.path.exists(path):
+                      print(f"{symbol} {kind}: отсутствует")
+                      if kind == "funding":
+                          failures.append(f"{symbol}: funding file missing")
+                      continue
+                  with open(path, newline="", encoding="utf-8") as f:
+                      rows = list(csv.DictReader(f))
+                  if not rows:
+                      print(f"{symbol} {kind}: пуст")
+                      if kind == "funding":
+                          failures.append(f"{symbol}: funding empty")
+                      continue
+                  times = [int(row["time"]) for row in rows]
+                  if times != sorted(set(times)):
+                      failures.append(f"{symbol} {kind}: timestamps not strictly increasing")
+                  age_days = (now - times[-1]) / 86_400_000
+                  span_days = (times[-1] - times[0]) / 86_400_000
+                  print(f"{symbol} {kind}: points={len(rows)}, span={span_days:.1f}d, "
+                        f"last={datetime.datetime.fromtimestamp(times[-1]/1000, datetime.timezone.utc).isoformat()}, age={age_days:.1f}d")
+                  if kind == "funding" and age_days > 7:
+                      failures.append(f"{symbol}: funding is stale ({age_days:.1f} days)")
+          if failures:
+              print("Derivative data validation failed: " + "; ".join(failures), file=sys.stderr)
+              sys.exit(1)
+          PY
+      - name: Walk-forward BTCUSDT с funding и OI
+        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy all --symbol BTCUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --funding on --out market-data
+      - name: Walk-forward ETHUSDT с funding и OI
+        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy all --symbol ETHUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --funding on --out market-data
       - name: Walk-forward на исторических данных Bybit
         run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy all --symbol BTCUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --out market-data
       # Cost sensitivity: test whether the selected price-based strategies survive

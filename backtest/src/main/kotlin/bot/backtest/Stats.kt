@@ -1,6 +1,6 @@
 package bot.backtest
 
-/** Additive trade metrics plus a separate simplified full-equity compounding simulation. */
+/** Trade-level metrics plus account-equity simulation using each trade's risk-sized capital fraction. */
 data class Stats(
     val trades: Int,
     val winRate: Double,
@@ -9,10 +9,10 @@ data class Stats(
     val netSum: Double,
     val avgNet: Double,
     val profitFactor: Double,
-    /** Peak-to-trough drawdown of cumulative additive trade PnL, not account equity drawdown. */
+    /** Peak-to-trough drawdown of cumulative risk-weighted additive PnL. */
     val maxDrawdown: Double,
     val fundingSum: Double = 0.0,
-    /** Full-equity reinvestment return; realized at trade closes, assumes one position at a time. */
+    /** Compounded account return using risk-sized positions; assumes one position at a time. */
     val compoundedReturn: Double = 0.0,
     /** Peak-to-trough drawdown on risk-sized equity, including adverse excursion while each position is open. */
     val compoundedDrawdown: Double = 0.0,
@@ -40,7 +40,8 @@ object StatsCalc {
             // wipes the simulated account; negative equity is not allowed to compound.
             val fraction = t.capitalFraction.coerceIn(0.0, 1.0)
             // Mark the account at the worst adverse price reached during this trade.
-            val adverseEquity = equity * (1.0 - fraction * t.maxAdverseExcursion)
+            val adverseLoss = t.maxAdverseExcursion + t.fees + t.funding.coerceAtLeast(0.0)
+            val adverseEquity = equity * (1.0 - fraction * adverseLoss)
             if (equityPeak > 0.0) {
                 val adverseDd = 1.0 - adverseEquity / equityPeak
                 if (adverseDd > equityMaxDd) equityMaxDd = adverseDd

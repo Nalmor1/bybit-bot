@@ -14,7 +14,7 @@ data class Stats(
     val fundingSum: Double = 0.0,
     /** Full-equity reinvestment return; realized at trade closes, assumes one position at a time. */
     val compoundedReturn: Double = 0.0,
-    /** Peak-to-trough drawdown on compounded equity at trade closes; excludes intratrade mark-to-market. */
+    /** Peak-to-trough drawdown on risk-sized equity, including adverse excursion while each position is open. */
     val compoundedDrawdown: Double = 0.0,
 )
 
@@ -37,7 +37,14 @@ object StatsCalc {
 
             // Reinvest the full current equity into each sequential trade. A loss of >=100%
             // wipes the simulated account; negative equity is not allowed to compound.
-            equity *= (1.0 + t.net).coerceAtLeast(0.0)
+            val fraction = t.capitalFraction.coerceIn(0.0, 1.0)
+            // Mark the account at the worst adverse price reached during this trade.
+            val adverseEquity = equity * (1.0 - fraction * t.maxAdverseExcursion)
+            if (equityPeak > 0.0) {
+                val adverseDd = 1.0 - adverseEquity / equityPeak
+                if (adverseDd > equityMaxDd) equityMaxDd = adverseDd
+            }
+            equity *= (1.0 + fraction * t.net).coerceAtLeast(0.0)
             if (equity > equityPeak) equityPeak = equity
             if (equityPeak > 0.0) {
                 val dd = 1.0 - equity / equityPeak

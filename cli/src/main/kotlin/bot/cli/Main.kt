@@ -213,7 +213,7 @@ private fun printStats(st: Stats, prefix: String = "  ") {
     println("${prefix}до комиссий (с учётом проскальзывания): ${pct(st.grossSum)}, комиссии: -${String.format(Locale.US, "%.2f", st.feeSum * 100)}%, итог после комиссий: ${pct(st.netSum)}")
     if (st.fundingSum != 0.0) println("${prefix}funding за удержание: ${pct(-st.fundingSum)} (уже учтён в итоге)")
     println("${prefix}средняя сделка после комиссий: ${String.format(Locale.US, "%+.4f", st.avgNet * 100)}%, profit factor: $pf, макс. просадка аддитивного PnL (не equity): ${String.format(Locale.US, "%.2f", st.maxDrawdown * 100)}%")
-    println("${prefix}доходность при риске 0,25% капитала на сделку: ${pct(st.compoundedReturn)}, максимальная просадка капитала с учётом движения внутри сделки: ${String.format(Locale.US, "%.2f", st.compoundedDrawdown * 100)}%")
+    println("${prefix}доходность при риске 0,25% капитала на сделку: ${pct(st.compoundedReturn)}, максимальная реализованная просадка капитала по закрытым сделкам (без внутрисделочного mark-to-market): ${String.format(Locale.US, "%.2f", st.compoundedDrawdown * 100)}%")
 }
 
 private fun backtest(o: Map<String, String>) {

@@ -55,7 +55,7 @@ private fun usage() {
           backtest [--strategy ema|breakout|boll] [--symbol BTCUSDT] [--interval 5]
                    ema: [--fast 9] [--slow 21]; breakout: [--n 20]; boll: [--n 20] [--k 2.0]
                    [--stop 0.004] [--take 0.006] [--fee 0.00055] [--slip 0.0001] [--funding on|off] [--days N] [--out market-data]
-          walkforward [--strategy ema|breakout|trendbreakout|boll|funding|oi|all] [--symbol BTCUSDT] [--interval 5] [--train-days 60] [--test-days 30]
+          walkforward [--strategy ema|ema12_25|breakout|trendbreakout|boll|funding|oi|all] [--symbol BTCUSDT] [--interval 5] [--train-days 60] [--test-days 30]
                    [--fee 0.00055] [--slip 0.0001] [--funding on|off] [--min-train-trades 3] [--days N] [--out market-data]
         Адрес API можно сменить переменной окружения BYBIT_BASE_URL.
         """.trimIndent()

@@ -253,3 +253,16 @@ jobs:
         run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy all --symbol ETHUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --out market-data
       - name: Walk-forward ETHUSDT при повышенных издержках
         run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy all --symbol ETHUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --fee 0.001 --slip 0.0002 --out market-data
+
+      # Fixed TraderXO scanner EMA 12/25. The simulator still applies its standard 2% protective stop.
+      # This is an isolated fixed-parameter OOS test, not the EMA-family parameter-selection result above.
+      - name: Fixed EMA 12/25 BTC four-year baseline
+        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy ema12_25 --symbol BTCUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --out market-data
+      - name: Fixed EMA 12/25 BTC higher costs
+        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy ema12_25 --symbol BTCUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --fee 0.001 --slip 0.0002 --out market-data
+      - name: Fixed EMA 12/25 BTC longer history
+        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy ema12_25 --symbol BTCUSDT --interval 240 --train-days 120 --test-days 60 --days 2100 --out market-data
+      - name: Fixed EMA 12/25 ETH four-year baseline
+        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy ema12_25 --symbol ETHUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --out market-data
+      - name: Fixed EMA 12/25 ETH higher costs
+        run: java -jar cli/build/libs/bot-cli.jar walkforward --strategy ema12_25 --symbol ETHUSDT --interval 240 --train-days 120 --test-days 60 --days 1460 --fee 0.001 --slip 0.0002 --out market-data

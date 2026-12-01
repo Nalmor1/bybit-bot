@@ -13,6 +13,8 @@ object Grids {
 
     fun byName(name: String, derivs: DerivData? = null, barMillis: Long = 0L): List<Candidate> = when (name) {
         "ema" -> ema()
+        // Fixed TraderXO scanner EMA cross; no parameter selection on the evaluation folds.
+        "ema12_25" -> listOf(Candidate("TraderXO EMA(12/25)") { EmaCross(12, 25) })
         "breakout" -> breakout()
         "trendbreakout" -> trendBreakout()
         "boll" -> boll()

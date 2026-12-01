@@ -446,3 +446,55 @@ The official endpoint documentation confirms:
 - Do not silently substitute Binance funding or another exchange's OI into a Bybit strategy backtest.
 - Do not report the failed derivative job as a failed price-data/test build: unit tests and candle-data steps passed; only the derivative download failed and dependent research steps were skipped.
 - Next: directly verify the Hugging Face Bybit funding Parquet schemas and coverage; independently validate the third-party Bybit OI files (timestamps, gaps, units, source provenance and end date). Only then add them as explicitly labelled research archives. For current OI, use a permitted regional data source or prospective collection; never fabricate or forward-fill across long gaps.
+
+
+## Fresh-data walk-forward results and runner-region finding — 1 Dec 2026
+
+CI run: https://github.com/Nalmor1/bybit-bot/actions/runs/46704838499  
+Tested PR head: `b36847ebe8074543a20a60116aced4049bbf52c8` (GitHub's PR merge checkout). Both the deterministic test/build job and the end-to-end research job completed successfully. This confirms compilation, tests (including the closed-trade drawdown and stop-gap tests), fresh candle import, validation and price-only walk-forward commands. It does **not** validate derivative-data ingestion because that step was blocked.
+
+### Confirmed runner region and Bybit 403
+
+The research job log explicitly reports AWS region `us-west-2` (US West / Oregon) and then the Bybit derivatives request returns HTTP 403 while using `https://api.bybit.eu`. This directly confirms that this particular GitHub-hosted runner executes in a US AWS region and strongly supports the hypothesis that its egress IP is subject to Bybit's US-region restrictions. The log does not expose the exact public egress IP or prove the precise CloudFront/API rejection rule, so retain that distinction. Do not switch an EEA account to the global API host as a workaround. Better options are a permitted EEA-based runner/data collector or validated third-party archives.
+
+### Candle archive imported and validated
+
+- BTCUSDT 4h: 14,646 rows, 2020-03-25 08:00 UTC through 2026-11-30 04:00 UTC; span 2,440.8 days; latest candle age 1.6 days at run time.
+- ETHUSDT 4h: 12,518 rows, 2021-03-15 00:00 UTC through 2026-11-30 04:00 UTC; span 2,086.2 days; latest candle age 1.6 days.
+- Both structural, freshness and minimum-coverage checks passed.
+- Source is still the third-party Hugging Face Bybit archive, not an official exchange export. Quote turnover remains approximated as volume × close.
+
+### Price-only walk-forward results
+
+All results below are net of the configured trading fees and slippage, but have **no funding cashflows** because the derivatives download returned 403. Position sizing target is 0.25% equity risk per trade; windows are 120-day train / 60-day test. Drawdown is realised closed-trade compounded equity DD, not intrabar MAE/MFE path DD.
+
+| Scenario | EMA | Breakout | TrendBreakout | Bollinger |
+|---|---:|---:|---:|---:|
+| BTC, 1,460d, default costs | -8.54% / DD 15.02% | +26.51% / 12.52% | +38.52% / 6.25% | -8.55% / 10.93% |
+| BTC, 1,460d, fee 0.10%/side, slip 0.02%/side | -11.59% / 13.38% | +4.14% / 15.17% | +25.19% / 7.63% | -8.95% / 10.25% |
+| BTC, 1,460d, fee 0.10%/side, slip 0.05%/side | -14.30% / 15.00% | +2.38% / 14.42% | +14.38% / 12.22% | -8.28% / 9.18% |
+| BTC, 2,100d, default costs | -7.60% / 15.11% | +21.91% / 13.41% | +11.01% / 11.30% | -11.86% / 15.03% |
+| ETH, 1,460d, default costs | +24.00% / 14.28% | +5.21% / 8.06% | -10.88% / 12.42% | -15.11% / 15.11% |
+| ETH, 1,460d, fee 0.10%/side, slip 0.02%/side | +15.88% / 13.24% | +5.89% / 8.12% | -11.05% / 12.64% | -14.28% / 15.00% |
+
+Returns/DD are family-level results after rolling parameter selection, not fixed-parameter strategy results. The 1,460-day BTC and ETH samples and the 2,100-day BTC sample are different windows; do not compare them as if they were identical samples.
+
+### Interpretation — exploratory, not promotion
+
+- BTC TrendBreakout is the strongest candidate in the four-year BTC sample: +38.52% net at default costs, PF 2.23, 141 trades and 6.25% realised DD. It remains positive under the higher-cost (+25.19%) and stress-cost (+14.38%) runs, but it falls to +11.01% on the longer BTC sample.
+- BTC Breakout is also positive across the reported BTC windows (+26.51% four-year default; +21.91% longer sample), but drops to +2.38% under stress costs and its DD reaches 14.42%.
+- ETH EMA is positive (+24.00% default; +15.88% higher costs), but needs independent regime and concentration analysis before promotion.
+- TrendBreakout is negative on ETH in both tested cost settings; the BTC edge does not generalise automatically.
+- EMA is negative on BTC in all shown BTC scenarios; Bollinger is negative in every scenario. Neither is a promotion candidate in the current form.
+- Several OOS breakers trip at the configured 15% threshold; a reported DD slightly above 15% can occur because the breaching closed trade is retained. The breaker is not a hard loss cap.
+- Results are based on a single third-party candle archive, exclude funding and do not model historical spread/depth or actual fills. These are research leads, not evidence for live deployment.
+
+The exact TraderXO scanner EMA 12/25 combination is included in the predeclared EMA parameter grid, but this family-level aggregate does not isolate its individual contribution. It must be evaluated on fixed, predeclared folds before drawing a conclusion.
+
+### Next research priorities
+
+1. Isolate fixed EMA 12/25 against the EMA family and a simple baseline without selecting parameters on the evaluation folds.
+2. Run trade concentration, per-window return distribution, confidence intervals/bootstrap and regime-sliced analysis for BTC TrendBreakout, BTC Breakout and ETH EMA.
+3. Validate third-party funding Parquet files and historical OI archives, or arrange a permitted EEA-region collector. Never label price-only results as funding-adjusted.
+4. Add explicit gap-through-stop and cost stress reporting to the research summary.
+5. Keep all candidates in research until forward/shadow tests and execution-quality measurements are available.

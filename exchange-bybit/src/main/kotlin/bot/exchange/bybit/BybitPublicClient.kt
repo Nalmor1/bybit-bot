@@ -33,6 +33,11 @@ class BybitPublicClient(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
+    private companion object {
+        /** Bybit: превышен лимит запросов (приходит с HTTP 200). */
+        const val RATE_LIMIT_CODE = 10006
+    }
+
     /** Одна страница свечей (до 1000), по возрастанию времени. */
     fun klines(
         symbol: String,
@@ -53,7 +58,13 @@ class BybitPublicClient(
             }
             .build()
 
-        val resp = json.decodeFromString<KlineResponse>(get(url))
+        var resp = json.decodeFromString<KlineResponse>(get(url))
+        var rateAttempt = 0
+        while (resp.retCode == RATE_LIMIT_CODE && rateAttempt < 8) {
+            rateAttempt++
+            Thread.sleep(2000L * rateAttempt)
+            resp = json.decodeFromString<KlineResponse>(get(url))
+        }
         if (resp.retCode != 0) throw BybitException("Bybit retCode=${resp.retCode}: ${resp.retMsg}")
 
         return resp.result?.list.orEmpty()
@@ -77,7 +88,7 @@ class BybitPublicClient(
         interval: Interval,
         fromMs: Long,
         toMs: Long,
-        pauseMs: Long = 120,
+        pauseMs: Long = 250,
     ): List<Candle> {
         val all = ArrayList<Candle>()
         var end = toMs

@@ -12,7 +12,10 @@ class Breakout(
     private val stopPct: Double? = null,
     private val takePct: Double? = null,
 ) : Strategy {
-    init { require(n >= 2) { "n должен быть не меньше 2" } }
+    init {
+        require(n >= 2) { "n должен быть не меньше 2" }
+        validateProtectivePercents(stopPct, takePct)
+    }
 
     override val name: String =
         "Пробой($n)" + (stopPct?.let { " стоп ${String.format(Locale.US, "%.2f", it * 100)}%" } ?: "") +

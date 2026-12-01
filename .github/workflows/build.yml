@@ -27,7 +27,7 @@ jobs:
         with:
           gradle-version: 8.10.2
       - name: Проверка и тесты
-        run: gradle test --no-daemon
+        run: gradle test --no-daemon --warning-mode all
 
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

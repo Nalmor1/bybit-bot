@@ -101,4 +101,23 @@ class BacktesterIntegrityTest {
         assertEquals(240_000L, result.oosTrades.single().exitTime)
     }
 
+    @Test
+    fun fundingStrategyDoesNotSeeSettlementAtCurrentCandleClose() {
+        val history = listOf(candle(0, close = 100.0))
+        val futureSettlement = DerivData(listOf(TimedValue(60_000, 0.001)), emptyList())
+        val strategy = FundingFade(futureSettlement, 60_000, 0.0003)
+        assertEquals(Action.Hold, strategy.onCandle(history, null))
+    }
+
+    @Test
+    fun oiStrategyDoesNotSeeObservationAfterCurrentCandle() {
+        val history = listOf(candle(0, close = 100.0), candle(60_000, close = 101.0))
+        val oi = DerivData(
+            emptyList(),
+            listOf(TimedValue(0, 100.0), TimedValue(60_000, 100.0), TimedValue(120_000, 200.0))
+        )
+        val strategy = OiMomentum(oi, 60_000, n = 1, oiPct = 0.01)
+        assertEquals(Action.Hold, strategy.onCandle(history, null))
+    }
+
 }

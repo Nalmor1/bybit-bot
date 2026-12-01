@@ -54,7 +54,7 @@ object WalkForward {
             var best: Candidate? = null
             var bestStats: Stats? = null
             for (cand in candidates) {
-                val st = StatsCalc.of(Backtester.run(trainSlice, cand.create(), costs, tradeFrom = trainFrom, barMillis = barMillis))
+                val st = StatsCalc.of(Backtester.run(trainSlice, cand.create(), costs, tradeFrom = trainFrom + barMillis, barMillis = barMillis))
                 if (bestStats == null || st.netSum > bestStats.netSum) {
                     best = cand
                     bestStats = st

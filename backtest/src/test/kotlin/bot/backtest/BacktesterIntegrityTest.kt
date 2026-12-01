@@ -164,6 +164,45 @@ class BacktesterIntegrityTest {
     }
 
     @Test
+    fun oosDrawdownBreakerStopsAfterGapThroughStopButCannotCapGapLoss() {
+        val bars = (0..44).map { i ->
+            if (i == 5) candle(i * 60_000L, open = 80.0, high = 80.0, low = 80.0, close = 80.0)
+            else candle(i * 60_000L)
+        }
+        val candidate = Candidate("always-long") {
+            object : Strategy {
+                override val name = "always-long"
+                override fun onCandle(history: List<Candle>, position: Position?) =
+                    if (position == null) Action.Enter(Side.LONG) else Action.Hold
+            }
+        }
+        val threshold = 0.004
+        val result = WalkForward.run(
+            candles = bars,
+            barMillis = 60_000,
+            candidates = listOf(candidate),
+            trainMs = 4 * 60_000L,
+            testMs = 20 * 60_000L,
+            warmupBars = 0,
+            costs = CostModel(takerFee = 0.0, slippage = 0.0),
+            standAsideIfLosing = false,
+            minTrainTrades = 1,
+            maxTrainingDrawdown = 1.0,
+            maxOosDrawdown = threshold
+        )
+
+        assertTrue(result.haltedByRisk)
+        assertEquals(1, result.oosTrades.size)
+        val gapTrade = result.oosTrades.single()
+        assertEquals(ExitReason.STOP, gapTrade.reason)
+        assertEquals(80.0, gapTrade.exitPrice, 1e-12)
+        assertEquals(0.20, gapTrade.maxAdverseExcursion, 1e-12)
+        // The breaker halts subsequent trading, but a stop cannot cap a gap-through loss.
+        assertTrue(StatsCalc.of(result.oosTrades).compoundedDrawdown > threshold)
+        assertTrue(result.windows.drop(1).all { it.testStats.trades == 0 })
+    }
+
+    @Test
     fun derivativeSeriesMustBeSortedFiniteAndUnique() {
         assertFailsWith<IllegalArgumentException> {
             DerivData(listOf(TimedValue(2, 0.1), TimedValue(1, 0.2)), emptyList())

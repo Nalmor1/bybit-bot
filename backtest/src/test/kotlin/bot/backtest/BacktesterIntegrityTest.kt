@@ -94,7 +94,8 @@ class BacktesterIntegrityTest {
             testMs = 120_000,
             warmupBars = 2,
             costs = CostModel(takerFee = 0.0, slippage = 0.0),
-            standAsideIfLosing = false
+            standAsideIfLosing = false,
+            minTrainTrades = 1
         )
         assertEquals(1, result.oosTrades.size)
         assertEquals(120_000L, result.oosTrades.single().entryTime)
@@ -124,7 +125,8 @@ class BacktesterIntegrityTest {
             testMs = 120_000,
             warmupBars = 2,
             costs = CostModel(takerFee = 0.0, slippage = 0.0),
-            standAsideIfLosing = false
+            standAsideIfLosing = false,
+            minTrainTrades = 1
         )
         val secondWindow = result.windows[1]
         assertEquals(120_000L, secondWindow.trainFrom)
@@ -226,6 +228,33 @@ class BacktesterIntegrityTest {
         assertFailsWith<IllegalArgumentException> { Action.Enter(Side.LONG, stopPct = 0.0) }
         assertFailsWith<IllegalArgumentException> { Action.Enter(Side.LONG, stopPct = 1.0) }
         assertFailsWith<IllegalArgumentException> { Action.Enter(Side.SHORT, takePct = Double.NaN) }
+    }
+
+
+    @Test
+    fun walkForwardRejectsCandidateWithTooFewTrainingTrades() {
+        val bars = listOf(candle(0), candle(60_000), candle(120_000), candle(180_000), candle(240_000))
+        val candidate = Candidate("one-trade-only") {
+            object : Strategy {
+                override val name = "one-trade-only"
+                override fun onCandle(history: List<Candle>, position: Position?) =
+                    if (position == null) Action.Enter(Side.LONG) else Action.Hold
+            }
+        }
+        val result = WalkForward.run(
+            candles = bars,
+            barMillis = 60_000,
+            candidates = listOf(candidate),
+            trainMs = 120_000,
+            testMs = 120_000,
+            warmupBars = 0,
+            costs = CostModel(takerFee = 0.0, slippage = 0.0),
+            standAsideIfLosing = false
+        )
+        assertEquals(1, result.windows.size)
+        assertEquals(null, result.windows.single().bestLabel)
+        assertEquals(0, result.windows.single().trainStats.trades)
+        assertTrue(result.oosTrades.isEmpty())
     }
 
 }

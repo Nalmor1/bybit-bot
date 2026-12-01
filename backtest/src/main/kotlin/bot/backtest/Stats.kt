@@ -14,7 +14,7 @@ data class Stats(
     val fundingSum: Double = 0.0,
     /** Compounded account return using risk-sized positions; assumes one position at a time. */
     val compoundedReturn: Double = 0.0,
-    /** Peak-to-trough drawdown on risk-sized equity, including adverse excursion while each position is open. */
+    /** Peak-to-trough drawdown on risk-sized equity at closed-trade marks; intratrade path is not inferred from unordered MAE/MFE. */
     val compoundedDrawdown: Double = 0.0,
 )
 

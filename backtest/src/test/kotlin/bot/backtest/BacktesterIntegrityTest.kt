@@ -120,4 +120,13 @@ class BacktesterIntegrityTest {
         assertEquals(Action.Hold, strategy.onCandle(history, null))
     }
 
+    @Test
+    fun rejectsInvalidCostsAndProtectiveOrderParameters() {
+        assertFailsWith<IllegalArgumentException> { CostModel(takerFee = -0.001) }
+        assertFailsWith<IllegalArgumentException> { CostModel(slippage = Double.NaN) }
+        assertFailsWith<IllegalArgumentException> { CostModel(takeProfitFee = 1.0) }
+        assertFailsWith<IllegalArgumentException> { Action.Enter(Side.LONG, stopPct = 0.0) }
+        assertFailsWith<IllegalArgumentException> { Action.Enter(Side.SHORT, takePct = Double.NaN) }
+    }
+
 }

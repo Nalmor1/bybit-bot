@@ -107,6 +107,36 @@ class BacktesterIntegrityTest {
     }
 
     @Test
+    fun walkForwardStopsFutureWindowsAfterOosDrawdownLimitIsReached() {
+        val bars = (0..24).map { i ->
+            candle(i * 60_000L, open = 100.0, high = 101.0, low = 97.9, close = 100.0)
+        }
+        val candidate = Candidate("always-stop") {
+            object : Strategy {
+                override val name = "always-stop"
+                override fun onCandle(history: List<Candle>, position: Position?) =
+                    if (position == null) Action.Enter(Side.LONG) else Action.Hold
+            }
+        }
+        val result = WalkForward.run(
+            candles = bars,
+            barMillis = 60_000,
+            candidates = listOf(candidate),
+            trainMs = 4 * 60_000L,
+            testMs = 20 * 60_000L,
+            warmupBars = 0,
+            costs = CostModel(takerFee = 0.0, slippage = 0.0),
+            standAsideIfLosing = false,
+            minTrainTrades = 1,
+            maxTrainingDrawdown = 1.0,
+            maxOosDrawdown = 0.004
+        )
+        assertTrue(result.haltedByRisk)
+        assertEquals(2, result.oosTrades.size)
+        assertEquals(0, result.windows.last().testStats.trades)
+    }
+
+    @Test
     fun derivativeSeriesMustBeSortedFiniteAndUnique() {
         assertFailsWith<IllegalArgumentException> {
             DerivData(listOf(TimedValue(2, 0.1), TimedValue(1, 0.2)), emptyList())

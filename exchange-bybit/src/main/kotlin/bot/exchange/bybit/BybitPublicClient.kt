@@ -68,6 +68,11 @@ class BybitPublicClient(
         endMs: Long? = null,
         limit: Int = 1000,
     ): List<Candle> {
+        require(symbol.matches(Regex("[A-Z0-9]{2,30}"))) { "недопустимый символ: $symbol" }
+        require(limit in 1..1000) { "limit должен быть в диапазоне 1..1000" }
+        require(startMs == null || startMs >= 0L) { "startMs не может быть отрицательным" }
+        require(endMs == null || endMs >= 0L) { "endMs не может быть отрицательным" }
+        require(startMs == null || endMs == null || startMs <= endMs) { "startMs не может быть позже endMs" }
         val url = baseUrl.toHttpUrl().newBuilder()
             .addPathSegments("v5/market/kline")
             .addQueryParameter("category", "linear")
@@ -112,9 +117,11 @@ class BybitPublicClient(
         toMs: Long,
         pauseMs: Long = 250,
     ): List<Candle> {
+        require(fromMs >= 0L && toMs >= fromMs) { "диапазон свечей должен быть неотрицательным и возрастающим" }
+        require(pauseMs >= 0L) { "pauseMs не может быть отрицательным" }
         val all = ArrayList<Candle>()
         var end = toMs
-        while (end > fromMs) {
+        while (end >= fromMs) {
             val page = klines(symbol, interval, fromMs, end, 1000)
             if (page.isEmpty()) break
             all.addAll(page)
@@ -144,9 +151,12 @@ class BybitPublicClient(
 
     /** История funding rate за [fromMs, toMs], по возрастанию времени. Страницы по 200, листаем назад. */
     fun fundingRange(symbol: String, fromMs: Long, toMs: Long, pauseMs: Long = 250): List<TimedValue> {
+        require(symbol.matches(Regex("[A-Z0-9]{2,30}"))) { "недопустимый символ: $symbol" }
+        require(fromMs >= 0L && toMs >= fromMs) { "диапазон funding должен быть неотрицательным и возрастающим" }
+        require(pauseMs >= 0L) { "pauseMs не может быть отрицательным" }
         val all = ArrayList<TimedValue>()
         var end = toMs
-        while (end > fromMs) {
+        while (end >= fromMs) {
             val url = baseUrl.toHttpUrl().newBuilder()
                 .addPathSegments("v5/market/funding/history")
                 .addQueryParameter("category", "linear")
@@ -169,9 +179,13 @@ class BybitPublicClient(
 
     /** История open interest (интервал intervalTime: 5min, 15min, 30min, 1h, 4h, 1d) за [fromMs, toMs], по возрастанию. */
     fun openInterestRange(symbol: String, intervalTime: String, fromMs: Long, toMs: Long, pauseMs: Long = 250): List<TimedValue> {
+        require(symbol.matches(Regex("[A-Z0-9]{2,30}"))) { "недопустимый символ: $symbol" }
+        require(intervalTime in setOf("5min", "15min", "30min", "1h", "4h", "1d")) { "недопустимый intervalTime: $intervalTime" }
+        require(fromMs >= 0L && toMs >= fromMs) { "диапазон open interest должен быть неотрицательным и возрастающим" }
+        require(pauseMs >= 0L) { "pauseMs не может быть отрицательным" }
         val all = ArrayList<TimedValue>()
         var end = toMs
-        while (end > fromMs) {
+        while (end >= fromMs) {
             val url = baseUrl.toHttpUrl().newBuilder()
                 .addPathSegments("v5/market/open-interest")
                 .addQueryParameter("category", "linear")

@@ -152,9 +152,8 @@ private fun aggregate(o: Map<String, String>) {
 private fun loadCandles(o: Map<String, String>, symbol: String, interval: Interval): List<Candle> {
     val all = CsvCandleStore(File(o["out"] ?: "market-data")).load(symbol, interval)
     if (all.isEmpty()) return all
-    val days = o["days"]?.toLongOrNull()
+    val days = o["days"]?.toLong()?.also { require(it > 0) { "--days должен быть больше 0" } }
     val selected = if (days == null) all else {
-        require(days > 0) { "--days должен быть больше 0" }
         val from = all.last().openTime - days * DAY_MS
         all.filter { it.openTime >= from }
     }

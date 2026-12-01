@@ -12,6 +12,10 @@ data class Stats(
     /** Peak-to-trough drawdown of cumulative additive trade PnL, not account equity drawdown. */
     val maxDrawdown: Double,
     val fundingSum: Double = 0.0,
+    /** Full-equity reinvestment return; realized at trade closes, assumes one position at a time. */
+    val compoundedReturn: Double = 0.0,
+    /** Peak-to-trough drawdown on compounded equity at trade closes; excludes intratrade mark-to-market. */
+    val compoundedDrawdown: Double = 0.0,
 )
 
 object StatsCalc {
@@ -23,10 +27,22 @@ object StatsCalc {
         var cum = 0.0
         var peak = 0.0
         var maxDd = 0.0
+        var equity = 1.0
+        var equityPeak = 1.0
+        var equityMaxDd = 0.0
         for (t in trades) {
             cum += t.net
             if (cum > peak) peak = cum
             if (peak - cum > maxDd) maxDd = peak - cum
+
+            // Reinvest the full current equity into each sequential trade. A loss of >=100%
+            // wipes the simulated account; negative equity is not allowed to compound.
+            equity *= (1.0 + t.net).coerceAtLeast(0.0)
+            if (equity > equityPeak) equityPeak = equity
+            if (equityPeak > 0.0) {
+                val dd = 1.0 - equity / equityPeak
+                if (dd > equityMaxDd) equityMaxDd = dd
+            }
         }
         return Stats(
             trades = trades.size,
@@ -38,6 +54,8 @@ object StatsCalc {
             profitFactor = if (lossSum > 0) winSum / lossSum else if (winSum > 0) Double.POSITIVE_INFINITY else 0.0,
             maxDrawdown = maxDd,
             fundingSum = trades.sumOf { it.funding },
+            compoundedReturn = equity - 1.0,
+            compoundedDrawdown = equityMaxDd,
         )
     }
 }

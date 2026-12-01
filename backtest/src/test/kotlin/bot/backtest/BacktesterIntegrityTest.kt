@@ -57,9 +57,11 @@ class BacktesterIntegrityTest {
 
     @Test
     fun unprotectedEntriesReceiveDefaultStopAndRiskBasedPositionSizing() {
+        // Keep this test focused on the default stop and risk-based sizing:
+        // the candle has no favourable excursion before reaching the stop.
         val bars = listOf(
             candle(0),
-            candle(60_000, open = 100.0, high = 101.0, low = 97.9, close = 99.0)
+            candle(60_000, open = 100.0, high = 100.0, low = 97.9, close = 99.0)
         )
         val strategy = object : Strategy {
             override val name = "unprotected-entry"
@@ -75,6 +77,31 @@ class BacktesterIntegrityTest {
         val stats = StatsCalc.of(listOf(trade))
         assertEquals(-0.0025, stats.compoundedReturn, 1e-12)
         assertEquals(0.0025, stats.compoundedDrawdown, 1e-12)
+    }
+
+    @Test
+    fun compoundedDrawdownIncludesFavourablePeakBeforeAdverseStopWithinCandle() {
+        val bars = listOf(
+            candle(0),
+            candle(60_000, open = 100.0, high = 101.0, low = 97.9, close = 99.0)
+        )
+        val strategy = object : Strategy {
+            override val name = "intrabar-excursion"
+            override fun onCandle(history: List<Candle>, position: Position?) =
+                if (history.size == 1) Action.Enter(Side.LONG) else Action.Hold
+        }
+        val trade = Backtester.run(
+            bars, strategy, CostModel(takerFee = 0.0, slippage = 0.0), barMillis = 60_000
+        ).single()
+        val stats = StatsCalc.of(listOf(trade))
+
+        assertEquals(0.01, trade.maxFavorableExcursion, 1e-12)
+        assertEquals(0.02, trade.maxAdverseExcursion, 1e-12)
+        assertEquals(0.125, trade.capitalFraction, 1e-12)
+        assertEquals(-0.0025, stats.compoundedReturn, 1e-12)
+        // Peak equity is 1 + 0.125 * 1%; trough equity is 1 - 0.125 * 2%.
+        assertEquals(1.0 - 0.9975 / 1.00125, stats.compoundedDrawdown, 1e-12)
+        assertTrue(stats.compoundedDrawdown > -stats.compoundedReturn)
     }
 
     @Test

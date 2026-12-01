@@ -9,6 +9,7 @@ dependencies {
     implementation(project(":core-model"))
     implementation(project(":exchange-bybit"))
     implementation(project(":data"))
+    implementation(project(":backtest"))
 }
 
 application { mainClass.set("bot.cli.MainKt") }

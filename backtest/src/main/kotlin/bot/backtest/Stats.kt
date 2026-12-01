@@ -1,0 +1,40 @@
+package bot.backtest
+
+/** Все суммы — доля от размера позиции (без плеча), простое суммирование без реинвестирования. */
+data class Stats(
+    val trades: Int,
+    val winRate: Double,
+    val grossSum: Double,
+    val feeSum: Double,
+    val netSum: Double,
+    val avgNet: Double,
+    val profitFactor: Double,
+    val maxDrawdown: Double,
+)
+
+object StatsCalc {
+    fun of(trades: List<Trade>): Stats {
+        if (trades.isEmpty()) return Stats(0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        val wins = trades.filter { it.net > 0 }
+        val winSum = wins.sumOf { it.net }
+        val lossSum = -trades.filter { it.net <= 0 }.sumOf { it.net }
+        var cum = 0.0
+        var peak = 0.0
+        var maxDd = 0.0
+        for (t in trades) {
+            cum += t.net
+            if (cum > peak) peak = cum
+            if (peak - cum > maxDd) maxDd = peak - cum
+        }
+        return Stats(
+            trades = trades.size,
+            winRate = wins.size.toDouble() / trades.size,
+            grossSum = trades.sumOf { it.gross },
+            feeSum = trades.sumOf { it.fees },
+            netSum = trades.sumOf { it.net },
+            avgNet = trades.sumOf { it.net } / trades.size,
+            profitFactor = if (lossSum > 0) winSum / lossSum else if (winSum > 0) Double.POSITIVE_INFINITY else 0.0,
+            maxDrawdown = maxDd,
+        )
+    }
+}

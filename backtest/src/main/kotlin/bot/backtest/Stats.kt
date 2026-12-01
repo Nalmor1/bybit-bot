@@ -1,6 +1,6 @@
 package bot.backtest
 
-/** All sums are simple additive returns on unit notional; no compounding or account-equity model. */
+/** Additive trade metrics plus a separate simplified full-equity compounding simulation. */
 data class Stats(
     val trades: Int,
     val winRate: Double,

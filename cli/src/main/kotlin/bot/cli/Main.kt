@@ -311,20 +311,24 @@ private fun walkforward(o: Map<String, String>) {
         }
         firstTest = res.windows.first().testFrom
         val st = StatsCalc.of(res.oosTrades)
-        val traded = res.windows.count { it.bestLabel != null }
+        val selectedWindows = res.windows.count { it.bestLabel != null }
+        val activeWindows = res.windows.filter { it.testStats.trades > 0 }
         if (which == "all") {
             val pf = if (st.profitFactor.isInfinite()) "inf" else String.format(Locale.US, "%.2f", st.profitFactor)
-            println("$name (${candidates.size} вариантов): торговали в $traded из ${res.windows.size} окон, сделок ${st.trades}, " +
+            println("$name (${candidates.size} вариантов): вариант выбран в $selectedWindows из ${res.windows.size} окон, " +
+                "реально торговали в ${activeWindows.size}, сделок ${st.trades}, " +
                 "до комиссий ${pct(st.grossSum)}, комиссии -${String.format(Locale.US, "%.2f", st.feeSum * 100)}%, funding ${pct(-st.fundingSum)}, итог ${pct(st.netSum)}, PF $pf")
             println("  реинвестирование 100% капитала: ${pct(st.compoundedReturn)}, реализованная просадка капитала: ${String.format(Locale.US, "%.2f", st.compoundedDrawdown * 100)}% (без внутрисделочной просадки)")
-            val windowReturns = res.windows.map { it.testStats.netSum }.sorted()
-            val medianWindow = if (windowReturns.size % 2 == 1) {
-                windowReturns[windowReturns.size / 2]
-            } else {
-                (windowReturns[windowReturns.size / 2 - 1] + windowReturns[windowReturns.size / 2]) / 2.0
+            val activeReturns = activeWindows.map { it.testStats.netSum }.sorted()
+            val medianActive = when {
+                activeReturns.isEmpty() -> 0.0
+                activeReturns.size % 2 == 1 -> activeReturns[activeReturns.size / 2]
+                else -> (activeReturns[activeReturns.size / 2 - 1] + activeReturns[activeReturns.size / 2]) / 2.0
             }
-            val positiveWindows = res.windows.count { it.testStats.netSum > 0.0 }
-            println("  прибыльных тестовых окон: $positiveWindows/${res.windows.size} (${String.format(Locale.US, "%.1f", positiveWindows * 100.0 / res.windows.size)}%), медиана окна: ${pct(medianWindow)}")
+            val positiveActive = activeWindows.count { it.testStats.netSum > 0.0 }
+            val positiveLabel = if (activeWindows.isEmpty()) "нет торговых окон" else
+                "$positiveActive/${activeWindows.size} (${String.format(Locale.US, "%.1f", positiveActive * 100.0 / activeWindows.size)}%)"
+            println("  прибыльных окон среди торговавших: $positiveLabel; без сделок: ${res.windows.size - activeWindows.size}; медиана активного окна: ${pct(medianActive)}")
             val frequent = res.windows.mapNotNull { it.bestLabel }
                 .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(3)
             if (frequent.isNotEmpty()) {

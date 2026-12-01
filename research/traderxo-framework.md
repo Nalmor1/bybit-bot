@@ -237,3 +237,49 @@ A proposed strategy or filter is not eligible for promotion unless:
 The transcript's table of contents and full text are available here:
 - https://zencastr.com/z/NsBYVQlb
 - Key segments: risk management and drawdown around 00:58; dynamic risk and adding to winners around 01:07; strategy creation and volatility regimes around 01:21.
+
+
+## Additional research: Kieran Duff systematic portfolio discussion (1 Oct 2026)
+
+Source: Insilico Terminal Podcast, "Kieran Duff on building a one-person systematic trading desk"
+- Transcript: https://zencastr.com/z/dnt1kSOY
+- The host explicitly says Kieran was recommended by TraderXO and that the earlier TraderXO episode was influential; this is a related guest discussion, **not** a TraderXO-authored strategy specification.
+- The public TraderXO channel catalog also lists a 29 June 2026 two-hour livestream, "Systematic Trading - With Guest Kieran Duff", whose description covers systematic vs discretionary trading, strategy testing, risk/position sizing, market regimes and common systematisation mistakes: https://www.youtube.com/watch?v=OwVETU00Pks
+- The YouTube livestream itself was not independently transcribed in this review. Do not treat the podcast transcript as a transcript of that livestream.
+
+### Kieran Duff's explicit operational practices (guest material, not TraderXO rules)
+
+1. **Portfolio governance above individual strategies.** Each strategy submits a proposed trade to a portfolio-level governor. The governor checks asset exposure, existing same-direction exposure, available risk and whether trading is permitted. This is designed to prevent multiple individually acceptable strategies from stacking the same hidden risk.
+2. **Correlation and concentration controls.** He describes per-asset size limits and bidirectional limits: if the portfolio is already long an asset, another strategy's additional long signal may be rejected as duplicate exposure rather than counted as new independent alpha.
+3. **Daily loss lockout as a testable policy.** He describes a one-loss-per-day rule based on his own live performance analysis. It reduced raw performance but materially reduced volatility in his tests. This is a personal system rule, not a universal rule and not something to copy blindly.
+4. **Live incubator before promotion.** New strategies run for at least three months on live data in a separate portfolio before possible promotion. He compares actual fills with backtest assumptions and checks code behaviour. This is a stronger validation stage than simply running another historical backtest.
+5. **Execution vetoes.** Before sending an order, the governor checks dynamic spread against a rolling recent baseline, a hard maximum spread, and estimated slippage. If conditions are abnormal, it rejects the trade rather than entering and hoping to exit later.
+6. **Regime decay monitoring.** He describes a USDJPY breakout strategy that became temporarily untradable during intervention-driven downside wicks. He reduced risk and disabled a second entry rather than assuming a historically strong strategy would remain robust.
+7. **Capacity is part of strategy validity.** A profitable backtest can still be unusable if the strategy trades at illiquid times or cannot accept realistic size. Execution capacity, market liquidity, holding period and slippage relative to stop distance matter.
+8. **Data-first research.** He warns against deciding a strategy must work and then changing the sample/parameters to prove it. Instead, inspect variables/data first and build a hypothesis from what is observed. A strategy that has no capacity should be rejected even if its backtest looks excellent.
+
+### Concrete bot architecture implications
+
+These ideas are highly relevant to our project, but must be implemented as candidate controls and validated against our Bybit data and execution model:
+
+- **PortfolioGovernor (research/simulation first):** a single pre-trade decision layer called by every strategy. Inputs: proposed instrument, side, notional, stop distance, estimated fees/slippage, current positions, pending orders, realised day PnL and portfolio equity. Output: ALLOW / REDUCE / REJECT plus machine-readable reason.
+- **Exposure aggregation:** cap total notional and stop-risk per symbol; optionally cap correlated clusters (BTC/ETH and other empirically correlated assets) only after defining a causal correlation estimator and conservative fallback. Same-direction signals should aggregate into one exposure budget rather than silently multiply risk.
+- **Daily stop experiment:** compare baseline with one-loss lockout and alternative daily loss thresholds on identical chronological folds. Report return, volatility, max DD, missed recovery days and trade count. Do not hard-code Kieran's rule as a default.
+- **Execution gate:** if reliable historical spread/depth data is absent, mark execution checks as unavailable and use explicit conservative cost stress; do not pretend OHLCV can validate live spread/slippage. Prospectively log bid/ask, spread, expected vs actual fill, slippage and rejection reason.
+- **Incubator:** after historical tests pass, run paper/shadow trading on live market data for a predeclared period and sample size. Compare signals, fills, fees, funding and risk against the backtest before any real-money discussion.
+- **Strategy decay:** monitor rolling expectancy, stop frequency, adverse excursion, volatility regime and deviation between expected and observed costs. Any disable/de-risk policy must be predeclared and tested to avoid reactive overfitting.
+- **Capacity tests:** stress different order sizes and liquidity conditions; estimate impact and reject strategy variants that only work at unrealistic sizes.
+
+### New priority order (updated)
+
+1. Fix the existing failing test and reconcile the OOS drawdown circuit breaker with reported equity/drawdown accounting.
+2. Refresh stale candle/funding/OI data and validate timestamps, gaps and duplicates.
+3. Add a portfolio-level governor in simulation: symbol exposure cap, aggregate stop-risk cap, same-direction duplicate exposure guard and daily-loss policy as separately switchable experiments.
+4. Add causal execution-cost gates only when the necessary data exists; otherwise apply conservative cost stress and clearly label the limitation.
+5. Implement and compare the OHLCV regime classifier and ATR exits; do not allow either to bypass the portfolio governor.
+6. Establish a paper/shadow incubator with a fixed observation window before considering any real trading.
+7. Add capacity and portfolio correlation stress tests; retain NO_TRADE as a valid outcome.
+
+### Important interpretation boundary
+
+The 1-loss/day rule, three-month incubator, asset limits, dynamic spread checks and example drawdown figures above are Kieran Duff's descriptions of his own portfolio. They are **not** asserted to be TraderXO's exact rules, and his reported performance figures are not evidence about our bot. We should test the general design principles, not copy personal parameters.

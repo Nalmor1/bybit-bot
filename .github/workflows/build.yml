@@ -99,7 +99,7 @@ jobs:
               raise SystemExit(f"BTC archive unexpectedly short: {len(rows)} rows")
           rows.sort(key=lambda r: r["date"])
           with open("market-data/BTCUSDT_240.csv", "w", encoding="utf-8") as out:
-              out.write("openTime,open,high,low,close,volume,turnover\\n")
+              out.write("openTime,open,high,low,close,volume,turnover\n")
               previous = None
               for row in rows:
                   ts = int(row["date"].timestamp() * 1000)
@@ -112,7 +112,7 @@ jobs:
                   if min(o, h, l, c) <= 0 or h < max(o, c, l) or l > min(o, c, h) or volume < 0:
                       raise SystemExit(f"BTC invalid OHLCV at {ts}")
                   # Source has no quote-turnover field; volume*close is a documented proxy.
-                  out.write(f"{ts},{o},{h},{l},{c},{volume},{volume*c}\\n")
+                  out.write(f"{ts},{o},{h},{l},{c},{volume},{volume*c}\n")
                   previous = ts
           print(f"Imported BTCUSDT 4h Parquet rows={len(rows)}; last={rows[-1]['date']}")
           PY
@@ -135,7 +135,7 @@ jobs:
               raise SystemExit(f"ETH archive unexpectedly short: {len(rows)} rows")
           rows.sort(key=lambda r: r["date"])
           with open("market-data/ETHUSDT_240.csv", "w", encoding="utf-8") as out:
-              out.write("openTime,open,high,low,close,volume,turnover\\n")
+              out.write("openTime,open,high,low,close,volume,turnover\n")
               previous = None
               for row in rows:
                   ts = int(row["date"].timestamp() * 1000)
@@ -147,7 +147,7 @@ jobs:
                   o, h, l, c, volume = values
                   if min(o, h, l, c) <= 0 or h < max(o, c, l) or l > min(o, c, h) or volume < 0:
                       raise SystemExit(f"ETH invalid OHLCV at {ts}")
-                  out.write(f"{ts},{o},{h},{l},{c},{volume},{volume*c}\\n")
+                  out.write(f"{ts},{o},{h},{l},{c},{volume},{volume*c}\n")
                   previous = ts
           print(f"Imported ETHUSDT 4h Parquet rows={len(rows)}; last={rows[-1]['date']}")
           PY

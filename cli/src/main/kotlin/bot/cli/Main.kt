@@ -305,6 +305,7 @@ private fun walkforward(o: Map<String, String>) {
             val pf = if (st.profitFactor.isInfinite()) "inf" else String.format(Locale.US, "%.2f", st.profitFactor)
             println("$name (${candidates.size} вариантов): торговали в $traded из ${res.windows.size} окон, сделок ${st.trades}, " +
                 "до комиссий ${pct(st.grossSum)}, комиссии -${String.format(Locale.US, "%.2f", st.feeSum * 100)}%, funding ${pct(-st.fundingSum)}, итог ${pct(st.netSum)}, PF $pf")
+            println("  реинвестирование 100% капитала: ${pct(st.compoundedReturn)}, реализованная просадка капитала: ${String.format(Locale.US, "%.2f", st.compoundedDrawdown * 100)}% (без внутрисделочной просадки)")
             val windowReturns = res.windows.map { it.testStats.netSum }.sorted()
             val medianWindow = if (windowReturns.size % 2 == 1) {
                 windowReturns[windowReturns.size / 2]

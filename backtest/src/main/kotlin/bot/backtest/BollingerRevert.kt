@@ -15,7 +15,8 @@ class BollingerRevert(
 ) : Strategy {
     init {
         require(n >= 2) { "n должен быть не меньше 2" }
-        require(k > 0) { "k должен быть положительным" }
+        require(k.isFinite() && k > 0.0) { "k должен быть конечным и положительным" }
+        validateProtectivePercents(stopPct, null)
     }
 
     override val name: String =

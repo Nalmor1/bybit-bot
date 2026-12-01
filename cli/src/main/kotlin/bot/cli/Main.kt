@@ -188,40 +188,25 @@ private fun printWorstDrawdownTrade(trades: List<bot.backtest.Trade>) {
     var worstTrade: bot.backtest.Trade? = null
     var worstPeak = 1.0
     var worstTrough = 1.0
-    var worstStage = ""
 
     for (trade in trades) {
         val fraction = trade.capitalFraction.coerceIn(0.0, 1.0)
-        val favorableEquity = equity * (1.0 + fraction * trade.maxFavorableExcursion)
-        if (favorableEquity > equityPeak) equityPeak = favorableEquity
-        val adverseLoss = trade.maxAdverseExcursion + trade.fees + trade.funding.coerceAtLeast(0.0)
-        val adverseEquity = equity * (1.0 - fraction * adverseLoss)
-        val adverseDrawdown = if (equityPeak > 0.0) 1.0 - adverseEquity / equityPeak else 0.0
-        if (adverseDrawdown > worstDrawdown) {
-            worstDrawdown = adverseDrawdown
-            worstTrade = trade
-            worstPeak = equityPeak
-            worstTrough = adverseEquity
-            worstStage = "внутри сделки"
-        }
         equity *= (1.0 + fraction * trade.net).coerceAtLeast(0.0)
-        if (equity > equityPeak) equityPeak = equity
-        val realizedDrawdown = if (equityPeak > 0.0) 1.0 - equity / equityPeak else 0.0
-        if (realizedDrawdown > worstDrawdown) {
-            worstDrawdown = realizedDrawdown
+        val drawdown = if (equityPeak > 0.0) 1.0 - equity / equityPeak else 0.0
+        if (drawdown > worstDrawdown) {
+            worstDrawdown = drawdown
             worstTrade = trade
             worstPeak = equityPeak
             worstTrough = equity
-            worstStage = "после закрытия"
         }
+        if (equity > equityPeak) equityPeak = equity
     }
 
     val trade = worstTrade ?: return
-    println("  худшая просадка ${String.format(Locale.US, "%.2f", worstDrawdown * 100)}% ($worstStage), пик equity ${String.format(Locale.US, "%.5f", worstPeak)}, минимум ${String.format(Locale.US, "%.5f", worstTrough)}")
+    println("  худшая реализованная просадка ${String.format(Locale.US, "%.2f", worstDrawdown * 100)}% после закрытия сделки, пик equity ${String.format(Locale.US, "%.5f", worstPeak)}, минимум ${String.format(Locale.US, "%.5f", worstTrough)}")
     println("    сделка: ${trade.side} ${fmt(trade.entryTime)} -> ${fmt(trade.exitTime)}, ${trade.reason}; вход ${trade.entryPrice}, выход ${trade.exitPrice}")
     println("    MAE ${String.format(Locale.US, "%.2f", trade.maxAdverseExcursion * 100)}%, MFE ${String.format(Locale.US, "%.2f", trade.maxFavorableExcursion * 100)}%, доля капитала ${String.format(Locale.US, "%.2f", trade.capitalFraction * 100)}%, PnL ${pct(trade.net)}, комиссии ${pct(trade.fees)}, funding ${pct(trade.funding)}")
 }
-
 private fun printStats(st: Stats, prefix: String = "  ") {
     val pf = if (st.profitFactor.isInfinite()) "inf" else String.format(Locale.US, "%.2f", st.profitFactor)
     println("${prefix}сделок: ${st.trades}, доля прибыльных: ${String.format(Locale.US, "%.1f", st.winRate * 100)}%")
@@ -349,14 +334,14 @@ private fun walkforward(o: Map<String, String>) {
         // Do not silently omit settlements from this strategy's P&L when --funding is not set.
         val strategyCosts = if (name == "funding") costs.copy(funding = strategyDerivs) else costs
         val res = WalkForward.run(candles, interval.millis, candidates, trainDays * DAY_MS, testDays * DAY_MS, WARMUP_BARS, strategyCosts, minTrainTrades = minTrainTrades)
-        if (res.haltedByRisk) println("ОСТАНОВКА ПО РИСКУ: вневыборочная просадка достигла 15%; последующие окна остаются без сделок.")
+        if (res.haltedByRisk) println("ОСТАНОВКА ПО РИСКУ: реализованная вневыборочная просадка по закрытым сделкам достигла 15%; последующие окна остаются без сделок.")
         if (res.windows.isEmpty()) {
             println("Данных мало: нужно больше ${trainDays + testDays} дней")
             return
         }
         firstTest = res.windows.first().testFrom
         val st = StatsCalc.of(res.oosTrades)
-        if (res.haltedByRisk) println("  ЗАЩИТА: торговля остановлена после достижения лимита просадки 15% на OOS-участке")
+        if (res.haltedByRisk) println("  ЗАЩИТА: торговля остановлена после достижения лимита реализованной просадки 15% на OOS-участке")
         val selectedWindows = res.windows.count { it.bestLabel != null }
         val activeWindows = res.windows.filter { it.testStats.trades > 0 }
         if (which == "all") {
@@ -364,7 +349,7 @@ private fun walkforward(o: Map<String, String>) {
             println("$name (${candidates.size} вариантов): вариант выбран в $selectedWindows из ${res.windows.size} окон, " +
                 "реально торговали в ${activeWindows.size}, сделок ${st.trades}, " +
                 "до комиссий ${pct(st.grossSum)}, комиссии -${String.format(Locale.US, "%.2f", st.feeSum * 100)}%, funding ${pct(-st.fundingSum)}, итог ${pct(st.netSum)}, PF $pf")
-            println("  риск 0,25% капитала на сделку: ${pct(st.compoundedReturn)}, просадка капитала с учётом внутрисделочного движения: ${String.format(Locale.US, "%.2f", st.compoundedDrawdown * 100)}%")
+            println("  риск 0,25% капитала на сделку: ${pct(st.compoundedReturn)}, реализованная просадка капитала по закрытым сделкам: ${String.format(Locale.US, "%.2f", st.compoundedDrawdown * 100)}%")
             printWorstDrawdownTrade(res.oosTrades)
             val activeReturns = activeWindows.map { it.testStats.netSum }.sorted()
             val medianActive = when {

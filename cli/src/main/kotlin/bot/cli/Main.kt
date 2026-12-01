@@ -204,8 +204,10 @@ private const val WARMUP_BARS = 300
 
 private fun loadDerivs(o: Map<String, String>, symbol: String, strategy: String): DerivData {
     val store = CsvSeriesStore(File(o["out"] ?: "market-data"))
-    val funding = store.load("${symbol}_funding")
-    val oi = store.load("${symbol}_oi4h")
+    // Load only the series required by this strategy. An unrelated or damaged
+    // derivative file must not prevent the other strategy from running.
+    val funding = if (strategy == "funding") store.load("${symbol}_funding") else emptyList()
+    val oi = if (strategy == "oi") store.load("${symbol}_oi4h") else emptyList()
     if (strategy == "funding") require(funding.isNotEmpty()) {
         "нет данных funding для $symbol, сначала download-deriv"
     }
